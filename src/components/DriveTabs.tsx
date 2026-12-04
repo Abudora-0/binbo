@@ -1,4 +1,4 @@
-import type { Account } from "../api/rclone";
+import type { Account, MountStatus } from "../api/rclone";
 import { freeText, usedPercent, type StorageMap } from "../useStorage";
 import { driveStyle } from "./driveStyle";
 
@@ -6,14 +6,16 @@ interface Props {
   accounts: Account[];
   activeId: number;
   storage: StorageMap;
+  mounts: MountStatus | null;
   onPick: (id: number) => void;
 }
 
-export function DriveTabs({ accounts, activeId, storage, onPick }: Props) {
+export function DriveTabs({ accounts, activeId, storage, mounts, onPick }: Props) {
   return (
     <nav className="tabs" aria-label="Drives">
       {accounts.map((account, index) => {
         const active = account.id === activeId;
+        const mount = mounts?.drives.find((drive) => drive.accountId === account.id && drive.mounted);
         return (
           <button
             key={account.id}
@@ -22,7 +24,10 @@ export function DriveTabs({ accounts, activeId, storage, onPick }: Props) {
             onClick={() => onPick(account.id)}
             style={{ ...driveStyle(account.colorSlot), zIndex: active ? accounts.length + 1 : accounts.length - index }}
           >
-            <span className="tab-name">{account.displayName}</span>
+            <span className="tab-name">
+              {account.displayName}
+              {mount && <span className="tab-letter">{mount.letter}:</span>}
+            </span>
             <span className="tab-free">{freeText(storage[account.id])}</span>
             <span className="tab-bar">
               <span style={{ width: `${usedPercent(storage[account.id])}%` }} />

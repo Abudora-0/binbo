@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, MutexGuard, PoisonError,
@@ -19,13 +19,14 @@ use super::{
     plan::{self, Action, Change, Confirm, Plan, Totals},
     rules,
     run::{Approval, Control, Progress, Report, Run},
-    Job, Outcome, Pair, Schedule, Settings,
+    twoway, Job, Outcome, Pair, Settings,
 };
 use crate::{
     accounts,
     db::Db,
     drive::Root,
     error::{Error, Result},
+    mounts,
     preferences::Preferences,
     rclone::engine::Engine,
 };
@@ -60,9 +61,12 @@ pub struct PlanView {
     pub id: u64,
     /// The pair has never run with these settings.
     pub first_review: bool,
+    /// A two-way pair whose sides have to be compared from scratch.
+    pub two_way_first: bool,
     pub add: Totals,
     pub update: Totals,
     pub trash: Totals,
+    pub conflict: Totals,
     pub destination_files: u64,
     pub google_skipped: u64,
     pub shared_names: u64,
@@ -172,10 +176,18 @@ impl Service {
                     schedule: settings.schedule,
                     ..old
                 } == settings;
+                if !unchanged {
+                    twoway::forget(&self.state(id))?;
+                }
                 self.0.db.update_pair(id, &settings, !unchanged)?;
                 id
             }
-            None => self.0.db.insert_pair(&settings)?,
+            None => {
+                let id = self.0.db.insert_pair(&settings)?;
+                // The database reuses numbers, so an earlier pair may have had this one.
+                twoway::forget(&self.state(id))?;
+                id
+            }
         };
         self.changed();
         self.find(id)
@@ -185,6 +197,7 @@ impl Service {
     pub fn remove(&self, pair_id: i64) -> Result<()> {
         self.expect_idle(pair_id)?;
         self.0.db.delete_pair(pair_id)?;
+        twoway::forget(&self.state(pair_id))?;
         self.changed();
         Ok(())
     }
@@ -196,20 +209,21 @@ impl Service {
         }
         let settings = self.checked(pair_id, settings)?;
         let drive = self.drive(&settings)?;
-        let first_review = match pair_id {
-            Some(id) => {
-                let pair = self.find(id)?;
-                pair.reviewed_at.is_none()
-                    || Settings {
-                        schedule: Schedule::Manual,
-                        ..pair.settings
-                    } != Settings {
-                        schedule: Schedule::Manual,
-                        ..settings.clone()
-                    }
+        // What a two-way pair remembers only holds for the folders it was saved with.
+        let mut state = None;
+        let mut first_review = true;
+        if let Some(id) = pair_id {
+            let pair = self.find(id)?;
+            let unchanged = Settings {
+                schedule: settings.schedule,
+                ..pair.settings
+            } == settings;
+            if unchanged {
+                state = Some(self.state(id));
+                first_review = pair.reviewed_at.is_none();
             }
-            None => true,
-        };
+        }
+        let limit = self.preferences()?.mass_delete_limit_pct;
 
         let (cancel, mut cancelled) = watch::channel(false);
         *lock(&self.0.planning) = Some(cancel);
@@ -220,7 +234,7 @@ impl Service {
             _ = cancelled.wait_for(|cancelled| *cancelled) => {
                 return Err(Error::Invalid("The preview was cancelled.".into()));
             }
-            plan = plan::build(&self.0.engine, &drive, &settings, self.preferences()?.mass_delete_limit_pct) => plan?,
+            plan = plan::build(&self.0.engine, &drive, &settings, limit, state.as_deref()) => plan?,
         };
 
         let id = self.0.next_plan.fetch_add(1, Ordering::Relaxed);
@@ -335,7 +349,8 @@ impl Service {
     /// Runs a pair in the background.
     fn launch(&self, pair: Pair, approval: Approval) -> Result<JoinHandle<()>> {
         let drive = self.drive(&pair.settings)?;
-        let transfers = self.preferences()?.max_transfers;
+        let preferences = self.preferences()?;
+        let state = self.state(pair.id);
 
         let (progress, progress_seen) = watch::channel(Progress::default());
         let (cancel, cancelled) = watch::channel(false);
@@ -368,7 +383,9 @@ impl Service {
                 drive: &drive,
                 settings: &pair.settings,
                 approval: &approval,
-                transfers,
+                transfers: preferences.max_transfers,
+                upload_limit_mb: preferences.upload_limit_mb,
+                state: &state,
             }
             .execute(&progress, control)
             .await;
@@ -415,6 +432,10 @@ impl Service {
             .any(|pair| pair.settings.account_id == account_id && running.contains_key(&pair.id)))
     }
 
+    fn state(&self, pair_id: i64) -> PathBuf {
+        self.0.private.join("twoway").join(pair_id.to_string())
+    }
+
     fn find(&self, id: i64) -> Result<Pair> {
         self.0
             .db
@@ -447,7 +468,13 @@ impl Service {
 
     fn checked(&self, pair_id: Option<i64>, settings: &Settings) -> Result<Settings> {
         accounts::find(&self.0.db, settings.account_id)?;
-        rules::check(settings, pair_id, &self.0.db.pairs()?, &self.0.private)
+        let settings = rules::check(settings, pair_id, &self.0.db.pairs()?, &self.0.private)?;
+        if mounts::holds(&self.0.db, Path::new(&settings.local_path))? {
+            return Err(Error::Invalid(
+                "That folder is on a drive Binbo mounts. Choose a folder on this PC.".into(),
+            ));
+        }
+        Ok(settings)
     }
 
     fn drive(&self, settings: &Settings) -> Result<Root> {
@@ -461,7 +488,7 @@ fn busy() -> Error {
 }
 
 fn view(id: u64, first_review: bool, plan: &Plan) -> PlanView {
-    let changes = [Action::Trash, Action::Update, Action::Add]
+    let changes = [Action::Trash, Action::Conflict, Action::Update, Action::Add]
         .into_iter()
         .flat_map(|action| {
             plan.changes
@@ -474,9 +501,11 @@ fn view(id: u64, first_review: bool, plan: &Plan) -> PlanView {
     PlanView {
         id,
         first_review,
+        two_way_first: plan.two_way.is_some_and(|two_way| two_way.first),
         add: plan.totals(Action::Add),
         update: plan.totals(Action::Update),
         trash: plan.totals(Action::Trash),
+        conflict: plan.totals(Action::Conflict),
         destination_files: plan.destination_files,
         google_skipped: plan.google_skipped,
         shared_names: plan.shared_names,

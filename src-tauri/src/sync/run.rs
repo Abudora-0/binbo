@@ -9,11 +9,16 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::{sync::watch, task, time::sleep};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    sync::watch,
+    task,
+    time::sleep,
+};
 
 use super::{
-    plan::{self, Action, Plan},
-    Mode, Outcome, Settings,
+    plan::{self, Action, Plan, Side},
+    twoway, Mode, Outcome, Settings,
 };
 use crate::{
     drive::Root,
@@ -65,7 +70,8 @@ pub enum Approval {
     /// Nobody looked, so nothing may be removed.
     Unreviewed {
         limit_percent: u64,
-        /// Whether a down-sync may overwrite changed files on this PC.
+        /// Whether files changed since the last sync may be overwritten: on this PC
+        /// for a down-sync, on either side for a two-way pair.
         replace_local: bool,
     },
 }
@@ -83,22 +89,33 @@ impl Approval {
         match self {
             Self::Reviewed(plan) => (!plan.covers(fresh))
                 .then(|| "The folders changed since your review. Review them again.".into()),
-            Self::Unreviewed { replace_local, .. } => {
-                let removed = fresh.totals(Action::Trash).files;
-                let replaced = fresh.totals(Action::Update).files;
-                if removed > 0 {
-                    Some(format!(
-                        "Waiting for your review. Files to remove: {removed}."
-                    ))
-                } else if mode == Mode::OneWayDown && !replace_local && replaced > 0 {
-                    Some(format!(
-                        "Waiting for your review. Files to replace on this PC: {replaced}."
-                    ))
-                } else {
-                    None
-                }
-            }
+            Self::Unreviewed { replace_local, .. } => unattended(mode, *replace_local, fresh)
+                .map(|reason| format!("Waiting for your review. {reason}")),
         }
+    }
+}
+
+/// What in a plan nobody looked at needs someone to.
+fn unattended(mode: Mode, replace_local: bool, plan: &Plan) -> Option<String> {
+    if plan.two_way.is_some_and(|two_way| two_way.first) {
+        return Some("Both folders have to be compared again.".into());
+    }
+    let removed = plan.totals(Action::Trash).files;
+    if removed > 0 {
+        return Some(format!("Files to remove: {removed}."));
+    }
+    let folders = plan.extra_folders.len();
+    if mode == Mode::TwoWay && folders > 0 {
+        return Some(format!("Folders to remove: {folders}."));
+    }
+    let replaced = plan.totals(Action::Update).files + plan.totals(Action::Conflict).files;
+    if replace_local || replaced == 0 {
+        return None;
+    }
+    match mode {
+        Mode::OneWayUp => None,
+        Mode::OneWayDown => Some(format!("Files to replace on this PC: {replaced}.")),
+        Mode::TwoWay => Some(format!("Files edited since the last sync: {replaced}.")),
     }
 }
 
@@ -114,6 +131,10 @@ pub struct Run<'a> {
     pub settings: &'a Settings,
     pub approval: &'a Approval,
     pub transfers: u64,
+    /// Only two-way runs read this; the daemon holds the limit for the others.
+    pub upload_limit_mb: u64,
+    /// Where a two-way pair remembers its last run.
+    pub state: &'a Path,
 }
 
 enum Stop {
@@ -168,18 +189,27 @@ impl Run<'_> {
         control: &mut Control,
     ) -> std::result::Result<(), Stop> {
         let limit = self.approval.limit_percent();
+        let state = Some(self.state);
         let fresh = tokio::select! {
             biased;
             stop = halted(control) => return Err(stop),
-            fresh = plan::build(self.engine, self.drive, self.settings, limit) => fresh?,
+            fresh = plan::build(self.engine, self.drive, self.settings, limit, state) => fresh?,
         };
         if let Some(reason) = self.approval.objection(self.settings.mode, &fresh) {
             return Err(Stop::Review(reason));
         }
         let reviewed = matches!(self.approval, Approval::Reviewed(_));
+        // A two-way pair may have something to remember even when nothing moves.
+        let remembers = fresh
+            .two_way
+            .is_some_and(|two_way| two_way.first || two_way.drifted);
         // Empty folders alone are only tidied up in a run the user asked to see.
-        if fresh.changes.is_empty() && (!reviewed || fresh.extra_folders.is_empty()) {
+        let tidies = reviewed && !fresh.extra_folders.is_empty();
+        if fresh.changes.is_empty() && !tidies && !remembers {
             return Ok(());
+        }
+        if self.settings.mode == Mode::TwoWay {
+            return self.sync_both(&fresh, report, progress, control).await;
         }
 
         self.transfer(&fresh, report, progress, control).await?;
@@ -197,6 +227,97 @@ impl Run<'_> {
         Ok(())
     }
 
+    async fn sync_both(
+        &self,
+        plan: &Plan,
+        report: &mut Report,
+        progress: &watch::Sender<Progress>,
+        control: &mut Control,
+    ) -> std::result::Result<(), Stop> {
+        twoway::prepare(Path::new(&self.settings.local_path), self.state, plan).await?;
+        let removed_here = plan
+            .changes
+            .iter()
+            .filter(|change| change.action == Action::Trash && change.side == Some(Side::Pc))
+            .count() as u64;
+        report.files_trashed += removed_here;
+
+        let result = self.bisync(plan, report, progress, control).await;
+        // Whatever happened, what rclone set aside belongs in the Recycle Bin.
+        let tidied = twoway::finish(self.state).await;
+        result?;
+        tidied?;
+
+        report.files_added += plan.totals(Action::Add).files;
+        report.files_updated +=
+            plan.totals(Action::Update).files + plan.totals(Action::Conflict).files;
+        report.files_trashed += plan.totals(Action::Trash).files - removed_here;
+        Ok(())
+    }
+
+    /// bisync runs as its own process, so stopping it means ending that process.
+    /// The next run carries on from where it was.
+    async fn bisync(
+        &self,
+        plan: &Plan,
+        report: &mut Report,
+        progress: &watch::Sender<Progress>,
+        control: &mut Control,
+    ) -> std::result::Result<(), Stop> {
+        let (local, remote) = plan::endpoints(self.drive, self.settings);
+        let options = twoway::Options {
+            transfers: self.transfers,
+            upload_limit_mb: self.upload_limit_mb,
+            reviewed: matches!(self.approval, Approval::Reviewed(_)),
+        };
+        let mut child = twoway::command(self.engine, &local, &remote, self.state, plan, options)?
+            .spawn()
+            .map_err(Error::from)?;
+        platform::current().bind_to_lifetime(&child)?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| Error::Rclone("no log output".into()))?;
+        let mut lines = BufReader::new(stderr).lines();
+
+        let total_files = plan.totals(Action::Add).files
+            + plan.totals(Action::Update).files
+            + plan.totals(Action::Conflict).files;
+        progress.send_modify(|progress| {
+            progress.phase = Phase::Copying;
+            progress.total_files = total_files;
+        });
+
+        let bytes_before = report.bytes;
+        let mut log = twoway::RunLog::default();
+        loop {
+            let line = tokio::select! {
+                stop = halted(control) => {
+                    child.kill().await.map_err(Error::from)?;
+                    twoway::sweep(local.into()).await?;
+                    return Err(stop);
+                }
+                line = lines.next_line() => line.map_err(Error::from)?,
+            };
+            let Some(line) = line else {
+                break;
+            };
+            log.read(&line);
+            let stats = log.stats;
+            report.bytes = bytes_before + stats.bytes;
+            progress.send_modify(|progress| {
+                progress.bytes = stats.bytes;
+                progress.total_bytes = stats.total_bytes;
+                progress.files = stats.transfers.min(total_files);
+            });
+        }
+        if child.wait().await.map_err(Error::from)?.success() {
+            Ok(())
+        } else {
+            Err(log.failure(self.state).into())
+        }
+    }
+
     /// Up syncs mirror in one rclone call. Down syncs only copy here, because rclone
     /// would delete local files for good.
     async fn transfer(
@@ -208,13 +329,12 @@ impl Run<'_> {
     ) -> std::result::Result<(), Stop> {
         let (source, destination) = plan::endpoints(self.drive, self.settings);
         let mut config = json!({ "Transfers": self.transfers, "UseListR": true });
-        let method = match self.settings.mode {
-            Mode::OneWayUp => {
-                // A second guard: rclone stops if it would remove more than was reviewed.
-                config["MaxDelete"] = plan.totals(Action::Trash).files.into();
-                "sync/sync"
-            }
-            Mode::OneWayDown => "sync/copy",
+        let method = if self.settings.mode == Mode::OneWayUp {
+            // A second guard: rclone stops if it would remove more than was reviewed.
+            config["MaxDelete"] = plan.totals(Action::Trash).files.into();
+            "sync/sync"
+        } else {
+            "sync/copy"
         };
         let total_files = plan.totals(Action::Add).files + plan.totals(Action::Update).files;
         progress.send_modify(|progress| {
@@ -352,7 +472,7 @@ async fn remove_extras(folder: &Path, plan: &Plan) -> Result<()> {
 }
 
 /// Where a path from an rclone report lives on this PC, never outside `folder`.
-fn disk_path(folder: &Path, reported: &str) -> Result<PathBuf> {
+pub(super) fn disk_path(folder: &Path, reported: &str) -> Result<PathBuf> {
     let platform = platform::current();
     let mut path = folder.to_path_buf();
     for segment in reported.split('/') {
@@ -383,6 +503,7 @@ mod tests {
                 path: "a.txt".into(),
                 action,
                 size: 1,
+                side: None,
             }],
             destination_files: 10,
             limit_percent: 20,
@@ -407,6 +528,20 @@ mod tests {
         assert!(scheduled.objection(Mode::OneWayUp, &update).is_none());
         assert!(scheduled.objection(Mode::OneWayDown, &update).is_some());
         assert!(asked_for.objection(Mode::OneWayDown, &update).is_none());
+
+        let conflict = plan(Action::Conflict);
+        assert!(scheduled.objection(Mode::TwoWay, &conflict).is_some());
+        assert!(asked_for.objection(Mode::TwoWay, &conflict).is_none());
+        let added = plan(Action::Add);
+        assert!(scheduled.objection(Mode::TwoWay, &added).is_none());
+        let first = Plan {
+            two_way: Some(plan::TwoWay {
+                first: true,
+                ..plan::TwoWay::default()
+            }),
+            ..added
+        };
+        assert!(asked_for.objection(Mode::TwoWay, &first).is_some());
     }
 
     #[test]

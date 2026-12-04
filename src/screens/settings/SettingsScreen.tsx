@@ -3,8 +3,10 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   diagnostics,
   openLogFolder,
+  openMountHelperPage,
   type EngineStatus,
   type GoogleClient,
+  type MountStatus,
   type Preferences,
   type ThemeChoice,
 } from "../../api/rclone";
@@ -21,6 +23,7 @@ interface Props {
   onClientSaved: () => void;
   engine: EngineStatus;
   shortcut: boolean;
+  mounts: MountStatus | null;
 }
 
 /** Section markers in the side list, matched by the top edge of each card. */
@@ -29,6 +32,7 @@ const SECTIONS = [
   ["safety", "Safety", "var(--drive-2-icon)"],
   ["speed", "Speed and limits", "var(--drive-1-icon)"],
   ["startup", "Startup and tray", "var(--drive-3-icon)"],
+  ["mounts", "Mounting drives", "var(--drive-0-icon)"],
   ["look", "Appearance", "var(--drive-2-icon)"],
   ["about", "About and help", "var(--drive-1-icon)"],
 ] as const;
@@ -42,7 +46,8 @@ const UPLOAD_LIMITS: [number, string][] = [[0, "No limit"], [1, "1 MB/s"], [5, "
 const THEMES: [ThemeChoice, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 const MAX_TRANSFERS = 8;
 
-export function SettingsScreen({ preferences, error, onChange, client, connected, onClientSaved, engine, shortcut }: Props) {
+export function SettingsScreen(props: Props) {
+  const { preferences, error, onChange, client, connected, onClientSaved, engine, shortcut, mounts } = props;
   const [current, setCurrent] = useState<SectionId>("google");
   const { maxTransfers, keepInTray } = preferences;
 
@@ -162,6 +167,8 @@ export function SettingsScreen({ preferences, error, onChange, client, connected
             </Row>
           </Card>
 
+          <Mounting status={mounts} />
+
           <Card id="look" title="Appearance">
             <Row title="Theme" note="System follows your Windows setting.">
               <Chips label="Theme" value={preferences.theme} options={THEMES} onChange={(theme) => onChange({ theme })} />
@@ -172,6 +179,37 @@ export function SettingsScreen({ preferences, error, onChange, client, connected
         </div>
       </div>
     </div>
+  );
+}
+
+function Mounting({ status }: { status: MountStatus | null }) {
+  const [problem, setProblem] = useState<string | null>(null);
+
+  return (
+    <Card id="mounts" title="Mounting drives">
+      <p className="muted stack">
+        Mounting shows a drive as a letter in File Explorer, without copying files to your PC. It needs a free helper
+        called WinFsp.
+      </p>
+      {status && (
+        <div className={status.available ? "helper-box" : "helper-box missing"} role="status">
+          <div>
+            <strong>{status.available ? "WinFsp is installed" : "WinFsp is not installed"}</strong>
+            <p>
+              {status.available
+                ? "You can mount any drive from its tab. Mounted drives show a letter such as G:."
+                : "Everything else in Binbo works without it. Install WinFsp to mount drives as letters."}
+            </p>
+          </div>
+          {!status.available && (
+            <button className="primary" onClick={() => void openMountHelperPage().catch((reason) => setProblem(String(reason)))}>
+              Open WinFsp download page
+            </button>
+          )}
+        </div>
+      )}
+      {problem && <p className="error stack" role="alert">{problem}</p>}
+    </Card>
   );
 }
 

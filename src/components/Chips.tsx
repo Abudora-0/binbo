@@ -10,7 +10,13 @@ export function Chips<T extends string | number>({ label, value, options, onChan
   return (
     <div className="chips" role="group" aria-label={label}>
       {options.map(([option, text]) => (
-        <button key={option} className="chip" aria-pressed={option === value} onClick={() => onChange(option)}>
+        <button
+          key={option}
+          type="button"
+          className="chip"
+          aria-pressed={option === value}
+          onClick={() => onChange(option)}
+        >
           {text}
         </button>
       ))}

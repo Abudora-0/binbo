@@ -28,8 +28,8 @@ pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-One test is skipped by default because it leaves a few small `binbo-test` files in your
-Recycle Bin. Run it after changing down-sync:
+Two tests are skipped by default because they leave a few small test files in your
+Recycle Bin. Run them after changing down-sync or two-way sync:
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --test sync -- --ignored
@@ -42,9 +42,24 @@ cargo test --manifest-path src-tauri/Cargo.toml --test sync -- --ignored
 | `src-tauri/src/rclone/` | Starting, supervising and calling `rclone rcd` |
 | `src-tauri/src/drive.rs` | File operations on one account, including the no-overwrite checks |
 | `src-tauri/src/sync/` | Folder pairs, dry runs, the safety rules, runs, schedules and history |
+| `src-tauri/src/mounts.rs` | Mounting a drive as a letter, and mounting it again at start |
 | `src-tauri/src/desktop.rs`, `tray.rs` | Tray icon and popup, window behaviour, shortcut, notifications |
 | `src-tauri/src/preferences.rs` | The settings, their defaults and allowed values |
 | `src-tauri/src/platform/` | Everything specific to one operating system |
+
+## Two-way sync
+Two-way is chosen per pair and runs `rclone bisync`. The first sync only adds files; where
+the two copies of a file differ, both are kept and the one on this PC is renamed with a
+`.conflict` number. Later, a file edited on both sides is also kept twice.
+
+Scheduled runs only carry new files across. Removing or replacing a file on either side
+waits for a review. Files removed or replaced on this PC go to the Recycle Bin, and files
+removed in the drive go to the Drive trash. Files ending in `.binbo-partial` are never synced.
+
+## Mounting drives
+Mounting needs [WinFsp](https://winfsp.dev/): `winget install WinFsp.WinFsp`. Everything
+else works without it. A mounted drive can be read and written, what you delete there goes
+to the Drive trash, and Binbo mounts it again at each start until you unmount it.
 
 ## Running in the background
 Scheduled checks only happen while Binbo is running, in a window or in the tray.
@@ -52,5 +67,6 @@ Scheduled checks only happen while Binbo is running, in a window or in the tray.
 turn it on from an installed build: a development build needs the dev server.
 
 ## Where data lives
-`%LOCALAPPDATA%\app.binbo.desktop` holds the database, logs and the encrypted rclone config.
+`%LOCALAPPDATA%\app.binbo.desktop` holds the database, logs, the encrypted rclone config,
+the two-way sync history and the cache for files being written to mounted drives.
 The config password and Google client secret are in Windows Credential Manager.

@@ -6,6 +6,7 @@ mod diagnostics;
 pub mod drive;
 pub mod error;
 mod google;
+mod mounts;
 mod platform;
 mod preferences;
 mod random;
@@ -21,6 +22,7 @@ use tauri_plugin_global_shortcut::ShortcutState;
 use crate::{
     commands::App,
     db::Db,
+    mounts::Mounts,
     rclone::{
         config,
         engine::{Engine, Launch},
@@ -94,6 +96,11 @@ pub fn run() {
             commands::quit,
             commands::fit_tray,
             commands::hide_tray,
+            commands::mount_status,
+            commands::mount_drive,
+            commands::unmount_drive,
+            commands::open_drive,
+            commands::open_mount_helper_page,
             commands::open_log_folder,
             commands::diagnostics,
         ])
@@ -127,7 +134,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     async_runtime::spawn(supervisor);
     let sync = Service::new(db.clone(), engine.clone(), data)?;
     let shortcut = desktop::register_shortcut(app.handle());
-    app.manage(App::new(db, engine, sync, shortcut));
+    let mounts = Mounts::new(db.clone(), engine.clone());
+    app.manage(App::new(db, engine, sync, mounts, shortcut));
 
     let arguments: Vec<String> = std::env::args().collect();
     desktop::start(app.handle(), started_in_background(&arguments))?;

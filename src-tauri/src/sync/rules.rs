@@ -41,34 +41,33 @@ pub fn check(
                 );
             }
         }
-        Mode::OneWayDown => {
-            let platform = platform::current();
-            if !platform.has_recycle_bin(&local) {
+        Mode::OneWayDown => safe_to_change(&local)?,
+        Mode::TwoWay => {
+            if !local.is_dir() {
+                return refuse(format!(
+                    "Binbo cannot find {shown}. If it is on a drive that is not connected, \
+                     connect it first."
+                ));
+            }
+            if remote.is_empty() {
                 return refuse(
-                    "A down sync needs a folder on an internal drive, so that removed files \
-                     can go to the Recycle Bin.",
+                    "Choose a folder inside the drive. Two-way sync does not cover a whole drive.",
                 );
             }
-            if platform
-                .system_folders()
-                .iter()
-                .any(|folder| overlaps(&local, folder))
-            {
-                return refuse(format!("{shown} belongs to Windows or installed programs."));
-            }
+            safe_to_change(&local)?;
         }
     }
 
     for other in others.iter().filter(|other| Some(other.id) != id) {
         let theirs = &other.settings;
-        let writes = |mode| settings.mode == mode || theirs.mode == mode;
-        if writes(Mode::OneWayDown) && overlaps(&local, Path::new(&theirs.local_path)) {
+        let writes_local = settings.mode.writes_local() || theirs.mode.writes_local();
+        if writes_local && overlaps(&local, Path::new(&theirs.local_path)) {
             return refuse(format!(
                 "{shown} overlaps the pair for {}, and one of them changes files there.",
                 theirs.local_path
             ));
         }
-        if writes(Mode::OneWayUp)
+        if (settings.mode.writes_drive() || theirs.mode.writes_drive())
             && settings.account_id == theirs.account_id
             && remote_overlaps(&remote, &theirs.remote_path)
         {
@@ -82,12 +81,36 @@ pub fn check(
     Ok(Settings {
         local_path: local.display().to_string(),
         remote_path: remote,
+        // Google files have no local copy that could be sent back.
+        skip_gdocs: settings.skip_gdocs || settings.mode == Mode::TwoWay,
         ..settings.clone()
     })
 }
 
 fn refuse<T>(reason: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(reason.into()))
+}
+
+/// Whether Binbo may remove files here without putting the PC at risk.
+fn safe_to_change(local: &Path) -> Result<()> {
+    let platform = platform::current();
+    if !platform.has_recycle_bin(local) {
+        return refuse(
+            "This kind of sync needs a folder on an internal drive, so that removed files \
+             can go to the Recycle Bin.",
+        );
+    }
+    if platform
+        .system_folders()
+        .iter()
+        .any(|folder| overlaps(local, folder))
+    {
+        return refuse(format!(
+            "{} belongs to Windows or installed programs.",
+            local.display()
+        ));
+    }
+    Ok(())
 }
 
 fn local_folder(path: &str) -> Result<PathBuf> {
@@ -210,6 +233,23 @@ mod tests {
         assert!(try_new(settings(&inner, "Other", Mode::OneWayDown)).is_err());
         // Editing a pair does not clash with itself.
         assert!(check(&existing[0].settings, Some(1), &existing, private()).is_ok());
+    }
+
+    #[test]
+    fn holds_two_way_pairs_to_both_sets_of_rules() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut wanted = settings(folder.path(), "Thesis", Mode::TwoWay);
+        wanted.skip_gdocs = false;
+        assert!(check(&wanted, None, &[], private()).unwrap().skip_gdocs);
+
+        let whole_drive = settings(folder.path(), "", Mode::TwoWay);
+        assert!(check(&whole_drive, None, &[], private()).is_err());
+        let missing = settings(&folder.path().join("gone"), "Thesis", Mode::TwoWay);
+        assert!(check(&missing, None, &[], private()).is_err());
+
+        let existing = [pair(1, wanted)];
+        let reader = settings(folder.path(), "Other", Mode::OneWayUp);
+        assert!(check(&reader, None, &existing, private()).is_err());
     }
 
     #[test]

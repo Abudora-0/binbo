@@ -8,7 +8,7 @@ import { FolderPicker } from "../../components/FolderPicker";
 import { PathText } from "../../components/PathText";
 import { Switch } from "../../components/Switch";
 import { freeText, type StorageMap } from "../../useStorage";
-import { remoteLabel, SCHEDULE_LABELS } from "./labels";
+import { MODE_ARROWS, MODE_LABELS, remoteLabel, SCHEDULE_LABELS } from "./labels";
 
 interface Props {
   title: string;
@@ -22,11 +22,28 @@ interface Props {
   onBack: () => void;
 }
 
-const DIRECTIONS: { mode: Mode | null; title: string; tag: string; note: string; arrow: string }[] = [
-  { mode: "one_way_up", title: "One-way up", tag: "Default", note: "The drive follows this PC.", arrow: "→" },
-  { mode: "one_way_down", title: "One-way down", tag: "Safe", note: "This PC follows the drive.", arrow: "←" },
-  { mode: null, title: "Two-way", tag: "Advanced", note: "Changes travel both ways. Comes in a later version.", arrow: "↔" },
+const DIRECTIONS: { mode: Mode; tag: string; note: string }[] = [
+  { mode: "one_way_up", tag: "Default", note: "The drive follows this PC." },
+  { mode: "one_way_down", tag: "Safe", note: "This PC follows the drive." },
+  { mode: "two_way", tag: "Advanced", note: "Changes travel both ways. Needs more care." },
 ];
+
+const CONSEQUENCES: Record<Mode, string> = {
+  one_way_up:
+    "Files you remove here move to the Drive trash once you confirm. Changes made only in the drive folder are replaced.",
+  one_way_down:
+    "Files removed in Drive move to the Recycle Bin here once you confirm. Changes made only on this PC are replaced.",
+  two_way:
+    "If both sides change the same file, Binbo keeps both and renames one as a conflict copy. Removals wait for you to confirm, then go to the Drive trash or the Recycle Bin.",
+};
+
+const SCHEDULE_NOTES: Record<Mode, string> = {
+  one_way_up: "New and changed files sync on their own while Binbo is running. Removals wait for your review.",
+  one_way_down:
+    "New files arrive on their own while Binbo is running. Removing or replacing a file here waits for your review.",
+  two_way:
+    "New files travel both ways on their own while Binbo is running. Removing or replacing a file on either side waits for your review.",
+};
 
 export function PairForm({ title, accounts, storage, initial, ready, error, onPreview, onSave, onBack }: Props) {
   const [settings, setSettings] = useState(initial);
@@ -35,9 +52,14 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
 
   const account = accounts.find((a) => a.id === settings.accountId) ?? accounts[0]!;
   const remotePath = remote.trim().replace(/^\/+|\/+$/g, "");
-  const wanted = { ...settings, accountId: account.id, remotePath };
-  const up = settings.mode === "one_way_up";
-  const complete = settings.localPath.trim() !== "" && (!up || remotePath !== "");
+  const { mode } = settings;
+  const twoWay = mode === "two_way";
+  // Google files have no local copy that could be sent back.
+  const skipGdocs = twoWay || settings.skipGdocs;
+  const wanted = { ...settings, accountId: account.id, remotePath, skipGdocs };
+  // Writing to a whole drive could move everything else in it to the trash.
+  const needsFolder = mode !== "one_way_down";
+  const complete = settings.localPath.trim() !== "" && (!needsFolder || remotePath !== "");
   const set = (change: Partial<PairSettings>) => setSettings({ ...settings, ...change });
 
   async function browseLocal() {
@@ -45,7 +67,13 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
     if (picked) set({ localPath: picked });
   }
 
-  const local = settings.localPath.trim() ? <PathText path={settings.localPath.trim()} /> : up ? "A folder" : "a folder";
+  const local = settings.localPath.trim() ? (
+    <PathText path={settings.localPath.trim()} />
+  ) : mode === "one_way_down" ? (
+    "a folder"
+  ) : (
+    "A folder"
+  );
   const there = (
     <>
       {account.displayName} <PathText path={remoteLabel(remotePath)} />
@@ -110,37 +138,49 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
             <div className="choices" role="group" aria-label="Direction">
               {DIRECTIONS.map((direction, index) => (
                 <button
-                  key={direction.title}
+                  key={direction.mode}
                   className="choice direction"
-                  aria-pressed={direction.mode === settings.mode}
-                  disabled={!direction.mode}
-                  onClick={() => direction.mode && set({ mode: direction.mode })}
+                  aria-pressed={direction.mode === mode}
+                  onClick={() => set({ mode: direction.mode })}
                 >
                   <span className="split">
-                    <span className="choice-title">{direction.title}</span>
+                    <span className="choice-title">{MODE_LABELS[direction.mode]}</span>
                     <span className="pill">{direction.tag}</span>
                   </span>
                   <span className="direction-art" aria-hidden="true">
                     <FolderIcon slot={(index % 3) as Account["colorSlot"]} />
-                    {direction.arrow}
+                    {MODE_ARROWS[direction.mode]}
                     <FolderIcon slot={((index + 1) % 3) as Account["colorSlot"]} />
                   </span>
                   <span className="muted">{direction.note}</span>
                 </button>
               ))}
             </div>
+            {twoWay && (
+              <p className="notice direction-warning" role="note">
+                <span>
+                  <strong>Two-way is for careful use.</strong> When both sides change the same file, Binbo keeps both
+                  and renames one as a conflict copy. Your first sync still starts as a dry run.
+                </span>
+              </p>
+            )}
           </Step>
 
           <Step number={4} title="Options">
             <div className="option">
               <div>
                 <strong>Skip Google Docs, Sheets and Slides</strong>
-                <p className="muted">They are not real files and use no storage. You still see them in the browser.</p>
+                <p className="muted">
+                  {twoWay
+                    ? "Two-way pairs always skip them, since there is no file that could be sent back."
+                    : "They are not real files and use no storage. You still see them in the browser."}
+                </p>
               </div>
               <Switch
                 label="Skip Google Docs, Sheets and Slides"
-                on={settings.skipGdocs}
-                onChange={(skipGdocs) => set({ skipGdocs })}
+                on={skipGdocs}
+                disabled={twoWay}
+                onChange={(on) => set({ skipGdocs: on })}
               />
             </div>
             <div className="option">
@@ -154,11 +194,7 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
               <div>
                 <strong>When to check for changes</strong>
                 <p className="muted">
-                  {settings.schedule === "manual"
-                    ? "Binbo syncs this pair only when you ask."
-                    : up
-                      ? "New and changed files sync on their own while Binbo is running. Removals wait for your review."
-                      : "New files arrive on their own while Binbo is running. Removing or replacing a file here waits for your review."}
+                  {settings.schedule === "manual" ? "Binbo syncs this pair only when you ask." : SCHEDULE_NOTES[mode]}
                 </p>
               </div>
               <div className="chips" role="group" aria-label="Schedule">
@@ -181,16 +217,14 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
           <section className="panel" style={driveStyle(account.colorSlot)}>
             <div className="eyebrow">In plain words</div>
             <p className="sentence">
-              {up ? <>{local} on this PC is sent up to {there}.</> : <>{there} is copied down to {local} on this PC.</>}
+              {mode === "one_way_up" && <>{local} on this PC is sent up to {there}.</>}
+              {mode === "one_way_down" && <>{there} is copied down to {local} on this PC.</>}
+              {twoWay && <>{local} on this PC and {there} are kept in step both ways.</>}
             </p>
-            <p className="muted">
-              {up
-                ? "Files you remove here move to the Drive trash once you confirm. Changes made only in the drive folder are replaced."
-                : "Files removed in Drive move to the Recycle Bin here once you confirm. Changes made only on this PC are replaced."}
-            </p>
+            <p className="muted">{CONSEQUENCES[mode]}</p>
             <dl className="facts">
               <div><dt>Drive:</dt><dd>{account.displayName} · {freeText(storage[account.id])}</dd></div>
-              <div><dt>Google Docs, Sheets and Slides:</dt><dd>{settings.skipGdocs ? "Skipped" : "Exported as Office files"}</dd></div>
+              <div><dt>Google Docs, Sheets and Slides:</dt><dd>{skipGdocs ? "Skipped" : "Exported as Office files"}</dd></div>
               <div><dt>Checks:</dt><dd>{SCHEDULE_LABELS[settings.schedule]}</dd></div>
             </dl>
           </section>
@@ -207,7 +241,7 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
         <Dialog
           title="Folder in the drive"
           submitLabel="Use this folder"
-          canSubmit={!up || picking !== ""}
+          canSubmit={!needsFolder || picking !== ""}
           onSubmit={async () => setRemote(remoteLabel(picking))}
           onClose={() => setPicking(null)}
         >

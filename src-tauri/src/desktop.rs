@@ -23,6 +23,7 @@ use crate::{
 pub const MAIN: &str = "main";
 const ENGINE_EVENT: &str = "engine://status";
 const SYNC_EVENT: &str = "sync://changed";
+const MOUNTS_EVENT: &str = "mounts://changed";
 const PREFERENCES_EVENT: &str = "preferences://changed";
 const NAVIGATE_EVENT: &str = "navigate";
 const SCHEDULE_TICK: Duration = Duration::from_secs(60);
@@ -175,6 +176,7 @@ fn forward_engine(app: AppHandle) {
                     Ok(preferences) => limit_uploads(app.clone(), preferences.upload_limit_mb),
                     Err(error) => log::warn!("upload limit: {error}"),
                 }
+                restore_mounts(app.clone());
             }
             refresh_badge(&app);
             log_failure("engine status", app.emit(ENGINE_EVENT, status));
@@ -182,6 +184,14 @@ fn forward_engine(app: AppHandle) {
                 break;
             }
         }
+    });
+}
+
+/// Drives are unmounted when the engine stops, so each new one mounts them again.
+fn restore_mounts(app: AppHandle) {
+    async_runtime::spawn(async move {
+        log_failure("mounting", app.state::<App>().mounts.restore().await);
+        log_failure("mount status", app.emit(MOUNTS_EVENT, ()));
     });
 }
 

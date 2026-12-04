@@ -4,9 +4,12 @@ import {
   createFolder,
   downloadItem,
   moveItem,
+  mountDrive,
+  openDrive,
   openInBrowser,
   renameItem,
   trashItem,
+  unmountDrive,
   uploadFile,
   type Account,
   type Entry,
@@ -18,8 +21,10 @@ import { driveStyle } from "../../components/driveStyle";
 import { TransferList } from "../../components/TransferList";
 import { displayName, exportSuffix, joinPath, sortEntries } from "../../files";
 import { plural } from "../../format";
+import type { Mounts } from "../../useMounts";
 import type { Transfers } from "../../useTransfers";
 import { FileTable } from "./FileTable";
+import { MountDialog, MountStrip } from "./Mounting";
 import { MoveDialog } from "./MoveDialog";
 import { SelectedPanel, type Action } from "./SelectedPanel";
 import { useFolder } from "./useFolder";
@@ -33,13 +38,14 @@ interface Props {
   transfers: Transfers;
   /** The folder pairs on this drive. */
   pairs: Pair[];
+  mounts: Mounts;
   onNavigate: (path: string) => void;
   onChanged: () => void;
 }
 
-type Open = { dialog: "new-folder" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
+type Open = { dialog: "new-folder" | "mount" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
 
-export function Browser({ account, path, revision, transfers, pairs, onNavigate, onChanged }: Props) {
+export function Browser({ account, path, revision, transfers, pairs, mounts, onNavigate, onChanged }: Props) {
   const { entries, error, loading } = useFolder(account.id, path, revision);
   const countOf = useFolderCounts(account.id, path, entries);
   const rows = useMemo(
@@ -56,6 +62,7 @@ export function Browser({ account, path, revision, transfers, pairs, onNavigate,
   const checkedCount = rows.filter((row) => checked.has(row.key)).length;
   const segments = path.split("/").filter(Boolean);
   const title = segments.at(-1) ?? account.displayName;
+  const mount = mounts.of(account.id);
   const itemOf = (entry: Entry): Item => ({ parent: path, name: entry.name, isDir: entry.isDir });
   const pairOf = (entry: Entry) => {
     const itemPath = joinPath(path, entry.name);
@@ -100,6 +107,15 @@ export function Browser({ account, path, revision, transfers, pairs, onNavigate,
     else setDialog({ dialog: action, entry: selected });
   }
 
+  const remount = (work: () => Promise<unknown>) =>
+    attempt(async () => {
+      try {
+        await work();
+      } finally {
+        await mounts.reload();
+      }
+    });
+
   /** Runs a change and reloads, also after a failure that may have done part of it. */
   async function change(work: Promise<unknown>) {
     try {
@@ -138,11 +154,21 @@ export function Browser({ account, path, revision, transfers, pairs, onNavigate,
             <button className="primary" onClick={upload}>Upload</button>
             <button onClick={() => setDialog({ dialog: "new-folder" })}>New folder</button>
             <button onClick={onChanged} disabled={loading}>Refresh</button>
+            {mounts.status && !mount && <button onClick={() => setDialog({ dialog: "mount" })}>Mount</button>}
           </div>
         </div>
 
         <h1 className="browser-title">{title}</h1>
         <div className="accent-bar" />
+        {mount && (
+          <MountStrip
+            drive={mount}
+            onOpen={() => void attempt(() => openDrive(account.id))}
+            onRetry={() => void remount(() => mountDrive(account.id, mount.letter))}
+            onChoose={() => setDialog({ dialog: "mount" })}
+            onUnmount={() => void remount(() => unmountDrive(account.id))}
+          />
+        )}
         {problem && <p className="error" role="alert">{problem}</p>}
         <TransferList transfers={transfers} />
 
@@ -178,6 +204,9 @@ export function Browser({ account, path, revision, transfers, pairs, onNavigate,
         onAction={act}
       />
 
+      {dialog?.dialog === "mount" && mounts.status && (
+        <MountDialog account={account} status={mounts.status} onMounted={mounts.reload} onClose={() => setDialog(null)} />
+      )}
       {dialog?.dialog === "new-folder" && (
         <NameDialog
           title="New folder"

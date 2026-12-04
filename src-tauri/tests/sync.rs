@@ -13,7 +13,7 @@ use binbo_lib::{
     drive::Root,
     rclone::engine::Engine,
     sync::{
-        plan::{self, Action, Confirm, Plan},
+        plan::{self, Action, Confirm, Plan, Side},
         run::{Approval, Control, Phase, Progress, Report, Run},
         Mode, Outcome, Schedule, Settings,
     },
@@ -27,6 +27,7 @@ struct Fixture {
     settings: Settings,
     local: TempDir,
     remote: TempDir,
+    state: TempDir,
     _config: TempDir,
 }
 
@@ -47,13 +48,15 @@ async fn fixture(mode: Mode) -> Fixture {
         },
         local,
         remote,
+        state: tempfile::tempdir().unwrap(),
         _config: config,
     }
 }
 
 impl Fixture {
     async fn plan(&self) -> Plan {
-        plan::build(&self.engine, &self.drive, &self.settings, 20)
+        let state = Some(self.state.path());
+        plan::build(&self.engine, &self.drive, &self.settings, 20, state)
             .await
             .unwrap()
     }
@@ -79,6 +82,8 @@ impl Fixture {
             settings: &self.settings,
             approval,
             transfers: 4,
+            upload_limit_mb: 0,
+            state: self.state.path(),
         }
     }
 }
@@ -197,7 +202,7 @@ async fn a_missing_source_fails_without_removing() {
     let fixture = fixture(Mode::OneWayDown).await;
     put(fixture.local.path(), "keep.txt", "mine", 1);
 
-    let try_plan = || plan::build(&fixture.engine, &fixture.drive, &fixture.settings, 20);
+    let try_plan = || plan::build(&fixture.engine, &fixture.drive, &fixture.settings, 20, None);
     // The drive folder was never created.
     assert!(try_plan().await.is_err());
     // Nor may a file take its place.
@@ -308,4 +313,213 @@ async fn syncs_down_and_recycles_what_the_drive_no_longer_has() {
         fs::read_to_string(local.join("sub/new.txt")).unwrap(),
         "new"
     );
+}
+
+fn read(folder: &Path, name: &str) -> String {
+    fs::read_to_string(folder.join(name)).unwrap_or_default()
+}
+
+fn sides(plan: &Plan, action: Action) -> Vec<(&str, Option<Side>)> {
+    plan.changes
+        .iter()
+        .filter(|change| change.action == action)
+        .map(|change| (change.path.as_str(), change.side))
+        .collect()
+}
+
+/// A two-way pair that has had its first sync, with a few files on both sides.
+async fn synced_both_ways() -> (Fixture, std::path::PathBuf) {
+    let fixture = fixture(Mode::TwoWay).await;
+    let drive = fixture.remote.path().join("Pair");
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt", "sub/e.txt", "f - g.txt"] {
+        put(fixture.local.path(), name, "start", 3);
+        put(&drive, name, "start", 3);
+    }
+    let first = fixture.plan().await;
+    let report = fixture.run(&first).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    (fixture, drive)
+}
+
+#[tokio::test]
+async fn a_first_two_way_sync_only_adds_and_keeps_both_versions() {
+    let fixture = fixture(Mode::TwoWay).await;
+    let drive = fixture.remote.path().join("Pair");
+    let local = fixture.local.path();
+    put(local, "same.txt", "same", 3);
+    put(&drive, "same.txt", "same", 3);
+    put(local, "only here.txt", "pc", 1);
+    put(&drive, "sub/only there.txt", "drive", 1);
+    put(local, "differs.txt", "the older pc text", 5);
+    put(&drive, "differs.txt", "drive text", 1);
+
+    let plan = fixture.plan().await;
+    assert_eq!(
+        sides(&plan, Action::Add),
+        [
+            ("only here.txt", Some(Side::Drive)),
+            ("sub/only there.txt", Some(Side::Pc))
+        ]
+    );
+    assert_eq!(sides(&plan, Action::Conflict), [("differs.txt", None)]);
+    assert_eq!(plan.confirmation(), Confirm::Nothing);
+    assert!(!local.join("sub").exists(), "a dry run changed something");
+
+    // Nobody has looked yet, so a scheduled check may not do the first sync.
+    let report = fixture.run_approved(&SCHEDULED).await;
+    assert_eq!(report.status, Outcome::Review);
+
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    for side in [local, drive.as_path()] {
+        assert_eq!(read(side, "only here.txt"), "pc");
+        assert_eq!(read(side, "sub/only there.txt"), "drive");
+        assert_eq!(read(side, "differs.txt"), "drive text");
+        assert_eq!(read(side, "differs.conflict1.txt"), "the older pc text");
+    }
+    assert!(fixture.plan().await.changes.is_empty());
+}
+
+#[tokio::test]
+async fn scheduled_two_way_runs_carry_new_files_across() {
+    let (fixture, drive) = synced_both_ways().await;
+    let local = fixture.local.path();
+    put(local, "from pc.txt", "pc", 0);
+    put(&drive, "from drive.txt", "drive", 0);
+
+    let report = fixture.run_approved(&SCHEDULED).await;
+
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!(report.files_added, 2);
+    assert_eq!(read(&drive, "from pc.txt"), "pc");
+    assert_eq!(read(local, "from drive.txt"), "drive");
+    assert!(fixture.plan().await.changes.is_empty());
+}
+
+#[tokio::test]
+async fn two_way_removals_wait_for_a_review() {
+    let (fixture, drive) = synced_both_ways().await;
+    fs::remove_file(fixture.local.path().join("f - g.txt")).unwrap();
+
+    let report = fixture.run_approved(&SCHEDULED).await;
+    assert_eq!(report.status, Outcome::Review);
+    assert!(drive.join("f - g.txt").exists());
+
+    let plan = fixture.plan().await;
+    assert_eq!(
+        sides(&plan, Action::Trash),
+        [("f - g.txt", Some(Side::Drive))]
+    );
+    assert_eq!(plan.confirmation(), Confirm::Acknowledge);
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!(report.files_trashed, 1);
+    assert!(!drive.join("f - g.txt").exists());
+    assert!(fixture.plan().await.changes.is_empty());
+}
+
+#[tokio::test]
+async fn two_way_edits_on_both_sides_keep_both() {
+    let (fixture, drive) = synced_both_ways().await;
+    let local = fixture.local.path();
+    put(local, "a.txt", "edited on the pc", 1);
+    put(&drive, "a.txt", "edited on drive", 0);
+
+    let report = fixture.run_approved(&SCHEDULED).await;
+    assert_eq!(report.status, Outcome::Review);
+    assert_eq!(read(local, "a.txt"), "edited on the pc");
+
+    let plan = fixture.plan().await;
+    assert_eq!(sides(&plan, Action::Conflict), [("a.txt", None)]);
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    for side in [local, drive.as_path()] {
+        assert_eq!(read(side, "a.txt"), "edited on drive");
+        assert_eq!(read(side, "a.conflict1.txt"), "edited on the pc");
+    }
+}
+
+#[tokio::test]
+async fn two_way_can_empty_the_drive_folder_once_confirmed() {
+    let (fixture, drive) = synced_both_ways().await;
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt", "sub/e.txt", "f - g.txt"] {
+        fs::remove_file(fixture.local.path().join(name)).unwrap();
+    }
+    put(fixture.local.path(), "new.txt", "fresh", 0);
+
+    let plan = fixture.plan().await;
+    assert_eq!(plan.totals(Action::Trash).files, 6);
+    assert_eq!(plan.confirmation(), Confirm::Phrase);
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert!(!drive.join("a.txt").exists());
+    assert_eq!(read(&drive, "new.txt"), "fresh");
+}
+
+#[tokio::test]
+async fn an_interrupted_two_way_sync_carries_on_cleanly() {
+    const MANY: usize = 3000;
+    let (fixture, drive) = synced_both_ways().await;
+    let local = fixture.local.path();
+    for n in 0..MANY {
+        put(&drive, &format!("many/{n}.txt"), "some text", 0);
+    }
+    let arrived = || fs::read_dir(local.join("many")).map_or(0, |files| files.count());
+
+    let approval = Approval::Reviewed(fixture.plan().await);
+    let (progress, mut seen) = watch::channel(Progress::default());
+    let (stop, cancel) = watch::channel(false);
+    let (_keep_paused, paused) = watch::channel(false);
+    let run = fixture.start(&approval);
+    let interrupt = async {
+        seen.wait_for(|progress| progress.files > 0).await.unwrap();
+        stop.send_replace(true);
+    };
+    let (report, ()) = tokio::join!(
+        run.execute(&progress, Control { cancel, paused }),
+        interrupt
+    );
+
+    assert_eq!(report.status, Outcome::Cancelled);
+    let copied = arrived();
+    assert!(copied < MANY, "the run finished before it could be stopped");
+    let partial = fs::read_dir(local.join("many")).is_ok_and(|mut files| {
+        files.any(|file| {
+            let name = file.unwrap().file_name();
+            name.to_string_lossy().ends_with(".binbo-partial")
+        })
+    });
+    assert!(!partial, "half-copied files were left behind");
+
+    let plan = fixture.plan().await;
+    assert_eq!(plan.totals(Action::Trash).files, 0);
+    assert_eq!(sides(&plan, Action::Conflict), []);
+    assert_eq!(plan.totals(Action::Update).files, 0);
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!(arrived(), MANY);
+    assert!(fixture.plan().await.changes.is_empty());
+}
+
+/// Leaves a few small files in the real Recycle Bin, so it only runs on request.
+#[tokio::test]
+#[ignore = "puts test files in the Recycle Bin"]
+async fn two_way_recycles_what_it_removes_or_replaces_on_this_pc() {
+    let (fixture, drive) = synced_both_ways().await;
+    let local = fixture.local.path();
+    fs::remove_file(drive.join("b.txt")).unwrap();
+    put(&drive, "c.txt", "edited on drive", 0);
+
+    let plan = fixture.plan().await;
+    assert_eq!(sides(&plan, Action::Trash), [("b.txt", Some(Side::Pc))]);
+    assert_eq!(sides(&plan, Action::Update), [("c.txt", Some(Side::Pc))]);
+    let report = fixture.run(&plan).await;
+
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!((report.files_updated, report.files_trashed), (1, 1));
+    assert!(!local.join("b.txt").exists());
+    assert_eq!(read(local, "c.txt"), "edited on drive");
+    let staging = fixture.state.path().join("staging");
+    assert_eq!(fs::read_dir(staging).unwrap().count(), 0);
+    assert!(fixture.plan().await.changes.is_empty());
 }

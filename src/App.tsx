@@ -17,6 +17,7 @@ import { SyncScreen } from "./screens/sync/SyncScreen";
 import { useTheme } from "./theme";
 import { useDesktop } from "./useDesktop";
 import { useEngine } from "./useEngine";
+import { useMounts } from "./useMounts";
 import { usePairs } from "./usePairs";
 import { usePreferences } from "./usePreferences";
 import { totalText, useStorage } from "./useStorage";
@@ -51,6 +52,7 @@ export function App() {
     if (transfer.direction === "upload") changed(transfer.accountId);
   });
   const sync = usePairs(changed);
+  const mounts = useMounts(ready);
 
   const loadClient = useCallback(
     () => googleClient().then(setClient, (reason) => setError(String(reason))),
@@ -100,7 +102,7 @@ export function App() {
           client={client}
           ready={ready}
           onClientSaved={loadClient}
-          onAccountsChanged={() => Promise.all([loadAccounts(), sync.reload()])}
+          onAccountsChanged={() => Promise.all([loadAccounts(), sync.reload(), mounts.reload()])}
           onOpen={openDrive}
         />
       )}
@@ -129,12 +131,19 @@ export function App() {
           onClientSaved={loadClient}
           engine={engine}
           shortcut={desktop.shortcut}
+          mounts={mounts.status}
         />
       )}
 
       {accounts && active && shown === "files" && (
         <div className="workspace">
-          <DriveTabs accounts={accounts} activeId={active.id} storage={storage} onPick={setActiveId} />
+          <DriveTabs
+            accounts={accounts}
+            activeId={active.id}
+            storage={storage}
+            mounts={mounts.status}
+            onPick={setActiveId}
+          />
           {ready ? (
             <Browser
               // A fresh screen per folder, so a selection never carries over.
@@ -144,6 +153,7 @@ export function App() {
               revision={revision}
               transfers={transfers}
               pairs={sync.pairs?.filter((pair) => pair.accountId === active.id) ?? []}
+              mounts={mounts}
               onNavigate={(path) => setPaths((current) => ({ ...current, [active.id]: path }))}
               onChanged={() => changed(active.id)}
             />

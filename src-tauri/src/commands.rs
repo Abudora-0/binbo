@@ -17,6 +17,8 @@ use crate::{
     drive::{self, Item, Progress, Root, Storage, Transfer},
     error::{Error, Result},
     google,
+    mounts::{self, Mounts},
+    platform,
     preferences::Preferences,
     rclone::{
         client::{Client, Entry},
@@ -30,17 +32,19 @@ pub struct App {
     pub db: Arc<Db>,
     pub engine: Engine,
     pub sync: Service,
+    pub mounts: Mounts,
     /// Whether the global shortcut could be claimed.
     shortcut: bool,
     sign_in: Mutex<Option<Arc<Notify>>>,
 }
 
 impl App {
-    pub fn new(db: Arc<Db>, engine: Engine, sync: Service, shortcut: bool) -> Self {
+    pub fn new(db: Arc<Db>, engine: Engine, sync: Service, mounts: Mounts, shortcut: bool) -> Self {
         Self {
             db,
             engine,
             sync,
+            mounts,
             shortcut,
             sign_in: Mutex::new(None),
         }
@@ -151,6 +155,7 @@ pub async fn remove_account(app: State<'_, App>, account_id: i64) -> Result<()> 
         ));
     }
     let client = app.engine.client()?;
+    app.mounts.unmount(account_id).await?;
     accounts::remove(&app.db, &client, account_id).await?;
     // Its pairs went with it.
     app.sync.changed();
@@ -345,6 +350,42 @@ pub fn fit_tray(handle: AppHandle, height: f64) {
 #[tauri::command]
 pub fn hide_tray(handle: AppHandle) {
     tray::hide(&handle);
+}
+
+#[tauri::command]
+pub async fn mount_status(app: State<'_, App>) -> Result<mounts::Status> {
+    app.mounts.status().await
+}
+
+#[tauri::command]
+pub async fn mount_drive(app: State<'_, App>, account_id: i64, letter: char) -> Result<()> {
+    app.mounts.mount(account_id, letter).await
+}
+
+#[tauri::command]
+pub async fn unmount_drive(app: State<'_, App>, account_id: i64) -> Result<()> {
+    app.mounts.unmount(account_id).await
+}
+
+/// Shows a mounted drive in the file manager.
+#[tauri::command]
+pub fn open_drive(handle: AppHandle, app: State<'_, App>, account_id: i64) -> Result<()> {
+    let point = platform::current().mount_point(app.mounts.letter(account_id)?);
+    handle
+        .opener()
+        .open_path(
+            format!("{point}{}", std::path::MAIN_SEPARATOR),
+            None::<&str>,
+        )
+        .map_err(|error| Error::Invalid(format!("Could not open the drive: {error}")))
+}
+
+#[tauri::command]
+pub fn open_mount_helper_page(handle: AppHandle) -> Result<()> {
+    handle
+        .opener()
+        .open_url(platform::current().mount_helper_page(), None::<&str>)
+        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
 }
 
 #[tauri::command]

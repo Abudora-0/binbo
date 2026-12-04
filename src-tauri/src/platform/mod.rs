@@ -1,5 +1,4 @@
 //! Everything that differs between operating systems lives here.
-//! Mounting joins this trait in a later milestone.
 
 use std::path::{Path, PathBuf};
 
@@ -45,6 +44,20 @@ pub trait Platform: Send + Sync {
 
     /// Folders that belong to the operating system or installed programs.
     fn system_folders(&self) -> Vec<PathBuf>;
+
+    /// Whether the helper that mounting a drive needs is installed.
+    fn can_mount(&self) -> bool;
+
+    /// Where to get that helper.
+    fn mount_helper_page(&self) -> &'static str;
+
+    /// Letters nothing on this PC is using.
+    fn free_drive_letters(&self) -> Vec<char>;
+
+    /// Where rclone mounts a drive given a letter.
+    fn mount_point(&self, letter: char) -> String;
+
+    fn is_on_drive(&self, path: &Path, letter: char) -> bool;
 
     fn read_secret(&self, key: &str) -> Result<Option<String>>;
     fn write_secret(&self, key: &str, value: &str) -> Result<()>;

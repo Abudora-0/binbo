@@ -4,9 +4,10 @@ import { formatChanged, formatSize, plural } from "../../format";
 export const MODE_LABELS: Record<Mode, string> = {
   one_way_up: "One-way up",
   one_way_down: "One-way down",
+  two_way: "Two-way",
 };
 
-export const MODE_ARROWS: Record<Mode, string> = { one_way_up: "→", one_way_down: "←" };
+export const MODE_ARROWS: Record<Mode, string> = { one_way_up: "→", one_way_down: "←", two_way: "↔" };
 
 export const SCHEDULE_LABELS: Record<Schedule, string> = {
   manual: "Manual only",
@@ -16,8 +17,10 @@ export const SCHEDULE_LABELS: Record<Schedule, string> = {
 
 export const remoteLabel = (path: string) => `/${path}`;
 
+const TRASH_NAMES: Record<Mode, string> = { one_way_up: "Drive trash", one_way_down: "Recycle Bin", two_way: "trash" };
+
 /** Where removed files end up, which depends on the direction. */
-export const trashName = (mode: Mode) => (mode === "one_way_up" ? "Drive trash" : "Recycle Bin");
+export const trashName = (mode: Mode) => TRASH_NAMES[mode];
 
 export const OUTCOMES: Record<Outcome, { label: string; tone: "good" | "warn" | "bad" | "plain" }> = {
   running: { label: "Syncing", tone: "plain" },

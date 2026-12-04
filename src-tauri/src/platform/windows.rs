@@ -13,14 +13,17 @@ use windows_sys::{
     w,
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE},
-        Storage::FileSystem::GetDriveTypeW,
+        Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives},
         System::{
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
                 SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
                 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
             },
-            Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ},
+            Registry::{
+                RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER,
+                HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ,
+            },
         },
         UI::Shell::{
             SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
@@ -37,6 +40,8 @@ const CREDENTIAL_SERVICE: &str = "app.binbo.desktop";
 const DRIVE_FIXED: u32 = 3;
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Binbo");
+const WINFSP_KEY: PCWSTR = w!("SOFTWARE\\WOW6432Node\\WinFsp");
+const WINFSP_VALUE: PCWSTR = w!("InstallDir");
 
 pub struct Windows;
 
@@ -171,15 +176,10 @@ impl Platform for Windows {
     }
 
     fn has_recycle_bin(&self, path: &Path) -> bool {
-        let Some(Component::Prefix(prefix)) = path.components().next() else {
+        let Some(letter) = drive_letter(path) else {
             return false;
         };
-        let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
-            return false;
-        };
-        let root: Vec<u16> = format!("{}:\\\0", char::from(letter))
-            .encode_utf16()
-            .collect();
+        let root: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
         // SAFETY: `root` is a null-terminated string.
         unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
     }
@@ -197,6 +197,44 @@ impl Platform for Windows {
         .collect()
     }
 
+    fn can_mount(&self) -> bool {
+        let mut size = 0;
+        // SAFETY: the names are null-terminated, and without a buffer only the size is read.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                WINFSP_KEY,
+                WINFSP_VALUE,
+                RRF_RT_REG_SZ,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut size,
+            )
+        };
+        status == ERROR_SUCCESS
+    }
+
+    fn mount_helper_page(&self) -> &'static str {
+        "https://winfsp.dev/rel/"
+    }
+
+    fn free_drive_letters(&self) -> Vec<char> {
+        // SAFETY: takes no arguments. Bit 0 stands for A, and so on.
+        let used = unsafe { GetLogicalDrives() };
+        // A to C are kept for floppies and Windows.
+        ('D'..='Z')
+            .filter(|letter| used & (1 << (u32::from(*letter) - u32::from('A'))) == 0)
+            .collect()
+    }
+
+    fn mount_point(&self, letter: char) -> String {
+        format!("{letter}:")
+    }
+
+    fn is_on_drive(&self, path: &Path, letter: char) -> bool {
+        drive_letter(path).is_some_and(|found| found.eq_ignore_ascii_case(&letter))
+    }
+
     fn read_secret(&self, key: &str) -> Result<Option<String>> {
         match entry(key)?.get_password() {
             Ok(value) => Ok(Some(value)),
@@ -209,6 +247,16 @@ impl Platform for Windows {
         entry(key)?
             .set_password(value)
             .map_err(|error| Error::Secret(error.to_string()))
+    }
+}
+
+fn drive_letter(path: &Path) -> Option<char> {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(char::from(letter)),
+        _ => None,
     }
 }
 
@@ -267,6 +315,15 @@ mod tests {
             String::from_utf16(&command).unwrap(),
             "\"C:\\Program Files\\Binbo\\binbo.exe\" --background\0"
         );
+    }
+
+    #[test]
+    fn offers_only_letters_nothing_uses() {
+        let free = Windows.free_drive_letters();
+        let system = env::var("SystemDrive").unwrap();
+        assert!(!free.contains(&system.chars().next().unwrap()));
+        assert!(Windows.is_on_drive(Path::new(r"g:\a"), 'G'));
+        assert!(!Windows.is_on_drive(Path::new(r"\\server\share"), 'G'));
     }
 
     #[test]

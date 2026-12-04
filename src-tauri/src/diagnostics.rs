@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use crate::{commands::App, error::Result, preferences::Preferences};
+use crate::{commands::App, error::Result, platform, preferences::Preferences};
 
 pub fn report(app: &App, version: &str) -> Result<String> {
     let mut text = String::new();
@@ -13,6 +13,7 @@ pub fn report(app: &App, version: &str) -> Result<String> {
     let _ = writeln!(text, "Drives: {}", app.db.accounts()?.len());
     let _ = writeln!(text, "{:?}", Preferences::load(&app.db)?);
     let _ = writeln!(text, "Paused: {}", app.sync.paused());
+    let _ = writeln!(text, "Can mount: {}", platform::current().can_mount());
     for view in app.sync.pairs()? {
         let pair = view.pair;
         let _ = writeln!(

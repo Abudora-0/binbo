@@ -295,6 +295,10 @@ impl Process {
     }
 
     async fn stop(&mut self) {
+        let unmount = self
+            .client
+            .call::<serde_json::Value>("mount/unmountall", serde_json::json!({}));
+        let _ = timeout(QUIT_TIMEOUT, unmount).await;
         let quit = self
             .client
             .call::<serde_json::Value>("core/quit", serde_json::json!({}));
@@ -310,6 +314,9 @@ fn isolated_command(launch: &Launch, password: &str) -> Result<Command> {
     command
         .arg("--config")
         .arg(&launch.config)
+        // Files on their way to a mounted drive wait here.
+        .arg("--cache-dir")
+        .arg(launch.config.with_file_name("cache"))
         .args(["--ask-password=false", "--drive-use-trash=true"]);
     // Settings from the user's own rclone setup must not leak into ours.
     for (name, _) in env::vars_os() {

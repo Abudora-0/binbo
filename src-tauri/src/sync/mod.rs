@@ -8,6 +8,7 @@ pub mod rules;
 pub mod run;
 mod service;
 mod store;
+mod twoway;
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +21,18 @@ pub enum Mode {
     OneWayUp,
     /// The local folder follows the Drive one.
     OneWayDown,
+    /// Each folder follows changes made in the other.
+    TwoWay,
+}
+
+impl Mode {
+    fn writes_local(self) -> bool {
+        matches!(self, Self::OneWayDown | Self::TwoWay)
+    }
+
+    fn writes_drive(self) -> bool {
+        matches!(self, Self::OneWayUp | Self::TwoWay)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

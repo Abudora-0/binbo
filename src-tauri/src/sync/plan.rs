@@ -1,4 +1,4 @@
-//! What a run would change, taken from `rclone sync --dry-run`.
+//! What a run would change, taken from an rclone dry run.
 //!
 //! This runs rclone as a one-off command because the daemon cannot return the
 //! full list of changes.
@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ use tokio::{
     time::{sleep, Duration},
 };
 
-use super::{Mode, Settings};
+use super::{twoway, Mode, Settings};
 use crate::{
     drive::Root,
     error::{Error, Result},
@@ -29,8 +29,26 @@ use crate::{
 pub enum Action {
     Add,
     Update,
-    /// Moved to the Drive trash or the Recycle Bin, depending on direction.
+    /// Moved to the Drive trash or the Recycle Bin, depending on the side.
     Trash,
+    /// Edited on both sides of a two-way pair. Both versions are kept.
+    Conflict,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Pc,
+    Drive,
+}
+
+impl Side {
+    pub(super) fn other(self) -> Self {
+        match self {
+            Self::Pc => Self::Drive,
+            Self::Drive => Self::Pc,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,6 +56,21 @@ pub struct Change {
     pub path: String,
     pub action: Action,
     pub size: u64,
+    /// The side a two-way change is made to. One-way changes have an obvious one.
+    pub side: Option<Side>,
+}
+
+/// What only a two-way plan knows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TwoWay {
+    /// Nothing is remembered about the two sides yet.
+    pub first: bool,
+    /// A side differs from what is remembered, even if nothing has to move.
+    pub drifted: bool,
+    /// Every file on a side changed or went, which rclone refuses unless forced.
+    pub sweeping: bool,
+    /// The share of remembered files that were removed.
+    pub deletion_percent: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
@@ -61,13 +94,15 @@ pub enum Confirm {
 pub struct Plan {
     pub changes: Vec<Change>,
     /// Files already at the destination, which the removal limit is measured against.
+    /// For two-way pairs, those on the fuller side.
     pub destination_files: u64,
-    /// Folders that exist only at the destination.
+    /// Folders the run would remove.
     pub extra_folders: Vec<String>,
     /// Items rclone ignored because another has the same name.
     pub shared_names: u64,
     pub google_skipped: u64,
     pub limit_percent: u64,
+    pub two_way: Option<TwoWay>,
 }
 
 impl Plan {
@@ -114,17 +149,20 @@ impl Plan {
     /// Whether a later plan stays within what was reviewed. New files are fine, but
     /// nothing else may be replaced or removed.
     pub fn covers(&self, later: &Plan) -> bool {
-        let reviewed: HashSet<(&str, Action)> = self
-            .changes
-            .iter()
-            .map(|change| (change.path.as_str(), change.action))
-            .collect();
-        later.confirmation() <= self.confirmation()
+        fn key(change: &Change) -> (&str, Action, Option<Side>) {
+            (&change.path, change.action, change.side)
+        }
+        let reviewed: HashSet<_> = self.changes.iter().map(key).collect();
+        let first = |plan: &Plan| plan.two_way.map(|two_way| two_way.first);
+        let sweeping = |plan: &Plan| plan.two_way.is_some_and(|two_way| two_way.sweeping);
+        first(self) == first(later)
+            && (sweeping(self) || !sweeping(later))
+            && later.confirmation() <= self.confirmation()
             && later
                 .changes
                 .iter()
                 .filter(|change| change.action != Action::Add)
-                .all(|change| reviewed.contains(&(change.path.as_str(), change.action)))
+                .all(|change| reviewed.contains(&key(change)))
     }
 }
 
@@ -133,20 +171,26 @@ pub fn endpoints(drive: &Root, settings: &Settings) -> (String, String) {
     let local = settings.local_path.clone();
     let remote = drive.sync_fs(&settings.remote_path, settings.skip_gdocs);
     match settings.mode {
-        Mode::OneWayUp => (local, remote),
+        Mode::OneWayUp | Mode::TwoWay => (local, remote),
         Mode::OneWayDown => (remote, local),
     }
 }
 
+/// `state` is where a two-way pair remembers its last run, if that still applies.
 pub async fn build(
     engine: &Engine,
     drive: &Root,
     settings: &Settings,
     limit_percent: u64,
+    state: Option<&Path>,
 ) -> Result<Plan> {
     check_drive_folder(engine, drive, settings).await?;
     let (source, destination) = endpoints(drive, settings);
-    let mut plan = dry_run(engine, &source, &destination).await?;
+    let mut plan = if settings.mode == Mode::TwoWay {
+        twoway::plan(engine, &source, &destination, state).await?
+    } else {
+        dry_run(engine, &source, &destination, &[]).await?
+    };
     plan.limit_percent = limit_percent;
     if settings.skip_gdocs && drive.is_google() {
         plan.google_skipped = count_google_files(engine, drive, &settings.remote_path).await?;
@@ -194,13 +238,19 @@ impl Drop for Scratch {
     }
 }
 
-async fn dry_run(engine: &Engine, source: &str, destination: &str) -> Result<Plan> {
+pub(super) async fn dry_run(
+    engine: &Engine,
+    source: &str,
+    destination: &str,
+    options: &[&str],
+) -> Result<Plan> {
     let report = Scratch(env::temp_dir().join(format!("binbo-plan-{}.txt", random::hex::<8>()?)));
     let mut command = engine.command()?;
     command
         .args(["sync", source, destination, "--dry-run"])
         .args(["--use-json-log", "--log-level", "NOTICE", "--stats", "0"])
         .args(["--retries", "1", "--create-empty-src-dirs", "--fast-list"])
+        .args(options)
         .arg("--combined")
         .arg(&report.0);
     let mut child = command.spawn()?;
@@ -315,6 +365,7 @@ fn parse(combined: &str, log: Log) -> Result<Plan> {
             path: path.to_owned(),
             action,
             size: size.copied().unwrap_or_default(),
+            side: None,
         });
     }
     if unreadable > 0 {
@@ -364,6 +415,7 @@ mod tests {
                     path: n.to_string(),
                     action: Action::Trash,
                     size: 1,
+                    side: None,
                 })
                 .collect(),
             destination_files,
@@ -435,6 +487,7 @@ mod tests {
             path: "new".into(),
             action: Action::Add,
             size: 1,
+            side: None,
         });
         assert!(reviewed.covers(&extra));
         extra.changes[2].action = Action::Update;

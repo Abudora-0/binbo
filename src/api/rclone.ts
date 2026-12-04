@@ -121,7 +121,7 @@ export const cancelTransfer = (job: number) => invoke<void>("cancel_transfer", {
 
 export const openInBrowser = (fileId: string) => invoke<void>("open_in_browser", { fileId });
 
-export type Mode = "one_way_up" | "one_way_down";
+export type Mode = "one_way_up" | "one_way_down" | "two_way";
 export type Schedule = "manual" | "hourly" | "daily";
 export type Outcome = "running" | "ok" | "failed" | "cancelled" | "interrupted" | "review";
 
@@ -153,7 +153,8 @@ export interface Pair extends PairSettings {
   progress?: SyncProgress | null;
 }
 
-export type Action = "add" | "update" | "trash";
+/** A conflict is a file edited on both sides of a two-way pair. Both versions are kept. */
+export type Action = "add" | "update" | "trash" | "conflict";
 
 export interface Totals {
   files: number;
@@ -164,14 +165,19 @@ export interface Change {
   path: string;
   action: Action;
   size: number;
+  /** The side a two-way change is made to. */
+  side: "pc" | "drive" | null;
 }
 
 export interface Plan {
   id: number;
   firstReview: boolean;
+  /** A two-way pair whose sides have to be compared from scratch. */
+  twoWayFirst: boolean;
   add: Totals;
   update: Totals;
   trash: Totals;
+  conflict: Totals;
   destinationFiles: number;
   googleSkipped: number;
   sharedNames: number;
@@ -263,6 +269,37 @@ export const fitTray = (height: number) => invoke<void>("fit_tray", { height });
 export const hideTray = () => invoke<void>("hide_tray");
 
 export const quit = () => invoke<void>("quit");
+
+export interface MountedDrive {
+  accountId: number;
+  letter: string;
+  mounted: boolean;
+  /** Why it could not be mounted. */
+  error: string | null;
+}
+
+export interface MountStatus {
+  /** WinFsp, the free helper that mounting needs, is installed. */
+  available: boolean;
+  freeLetters: string[];
+  /** The drives the user has asked to have mounted. */
+  drives: MountedDrive[];
+}
+
+export const mountStatus = () => invoke<MountStatus>("mount_status");
+
+export const mountDrive = (accountId: number, letter: string) =>
+  invoke<void>("mount_drive", { accountId, letter });
+
+export const unmountDrive = (accountId: number) => invoke<void>("unmount_drive", { accountId });
+
+export const openDrive = (accountId: number) => invoke<void>("open_drive", { accountId });
+
+export const openMountHelperPage = () => invoke<void>("open_mount_helper_page");
+
+/** Drives were mounted again after the engine started. */
+export const onMountsChanged = (handle: () => void): Promise<UnlistenFn> =>
+  listen("mounts://changed", handle);
 
 export const openLogFolder = () => invoke<void>("open_log_folder");
 

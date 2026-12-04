@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Account, Action, Mode, PairSettings, Plan } from "../../api/rclone";
+import type { Account, Action, Change, Mode, PairSettings, Plan } from "../../api/rclone";
 import { FileIcon } from "../../components/FileIcon";
 import { PathText } from "../../components/PathText";
 import { kindOfFile } from "../../files";
@@ -17,9 +17,28 @@ interface Props {
   onCancel: () => void;
 }
 
-const ACTION_LABELS: Record<Action, string> = { add: "Add", update: "Update", trash: "Trash" };
+const ACTION_LABELS: Record<Action, string> = { add: "Add", update: "Update", trash: "Trash", conflict: "Keep both" };
 
-function detail(action: Action, mode: Mode): string {
+/** A two-way change, told from the side it is made to. */
+const TWO_WAY_DETAILS = {
+  add: { drive: "New on this PC · copied to the drive", pc: "New in the drive · copied to this PC" },
+  update: {
+    drive: "Changed on this PC · the drive copy will be replaced",
+    pc: "Changed in the drive · the copy on this PC will be replaced",
+  },
+  trash: {
+    drive: "Removed on this PC · goes to the Drive trash",
+    pc: "Removed in the drive · goes to the Recycle Bin",
+  },
+};
+
+function detail({ action, side }: Change, mode: Mode, firstSync: boolean): string {
+  if (action === "conflict") {
+    return firstSync
+      ? "Different on each side · both are kept, and the one from this PC is renamed"
+      : "Changed on both sides · both are kept, and the older one is renamed";
+  }
+  if (side) return TWO_WAY_DETAILS[action][side];
   const up = mode === "one_way_up";
   if (action === "add") return up ? "New on this PC" : "New in the drive";
   if (action === "update") return up ? "Changed · the drive copy will be replaced" : "Changed · the copy on this PC will be replaced";
@@ -33,8 +52,10 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
 
   const { mode } = settings;
   const up = mode === "one_way_up";
+  const twoWay = mode === "two_way";
   const removals = plan.trash.files;
-  const changes = plan.add.files + plan.update.files + removals;
+  const conflicts = plan.conflict.files;
+  const changes = plan.add.files + plan.update.files + conflicts + removals;
   const wanted = `DELETE ${removals}`;
   const confirmed =
     plan.confirm === "nothing" ||
@@ -43,12 +64,17 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
 
   const shown = plan.changes.filter((change) => filter === "all" || change.action === filter);
   const matching = filter === "all" ? changes : plan[filter].files;
-  const filters = [
+  const filters: [Action | "all", string, number][] = [
     ["all", "All", changes],
     ["add", "Add", plan.add.files],
     ["update", "Update", plan.update.files],
     ["trash", "Trash", removals],
-  ] as const;
+  ];
+  if (conflicts > 0) filters.push(["conflict", ACTION_LABELS.conflict, conflicts]);
+
+  let startLabel = changes === 0 ? "Done" : `Sync ${plural(changes, "change")}`;
+  // The first two-way sync has to run for Binbo to know both sides.
+  if (changes === 0 && plan.twoWayFirst) startLabel = "Start syncing";
 
   return (
     <div className="review">
@@ -73,16 +99,37 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
           <span className="muted">{account.displayName} · Google Drive</span>
           <strong><PathText path={remoteLabel(settings.remotePath)} /></strong>
         </div>
-        <span className="muted">{plural(plan.destinationFiles, "file")} {up ? "in the drive folder" : "in the folder on this PC"}</span>
+        {!twoWay && (
+          <span className="muted">{plural(plan.destinationFiles, "file")} {up ? "in the drive folder" : "in the folder on this PC"}</span>
+        )}
       </section>
+
+      {plan.twoWayFirst && (
+        <p className="muted">
+          Binbo is comparing these folders from scratch, so this sync removes nothing: whatever one side is missing is
+          copied to it.
+        </p>
+      )}
 
       <section className="tiles" aria-label="Summary">
         <Tile tone="add" label="To add" totals={plan.add} />
         <Tile tone="update" label="To update" totals={plan.update} />
+        {conflicts > 0 && <Tile tone="conflict" label="Changed on both sides" totals={plan.conflict} />}
         <Tile tone="trash" label={`To move to ${trashName(mode)}`} totals={plan.trash} alarm={plan.confirm === "phrase"} />
       </section>
 
-      {plan.confirm === "phrase" && (
+      {plan.confirm === "phrase" && twoWay && (
+        <section className="notice block" role="alert">
+          <strong>Sync paused by the safety check</strong>
+          <p>
+            This sync would remove {plural(removals, "file")} from a pair of {plural(plan.destinationFiles, "file")},
+            above the {plan.limitPercent}% limit. This usually means a folder was moved or emptied. Check{" "}
+            <strong><PathText path={settings.localPath} /></strong> and{" "}
+            <strong><PathText path={remoteLabel(settings.remotePath)} /></strong> in the drive before you go on.
+          </p>
+        </section>
+      )}
+      {plan.confirm === "phrase" && !twoWay && (
         <section className="notice block" role="alert">
           <strong>Sync paused by the safety check</strong>
           <p>
@@ -117,11 +164,11 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
         )}
         <ul>
           {shown.map((change) => (
-            <li key={`${change.action}:${change.path}`} className="change">
+            <li key={`${change.action}:${change.side}:${change.path}`} className="change">
               <FileIcon kind={kindOfFile(change.path)} />
               <div>
                 <div className="change-name" title={change.path}>{change.path}</div>
-                <div className="muted">{detail(change.action, mode)}</div>
+                <div className="muted">{detail(change, mode, plan.twoWayFirst)}</div>
               </div>
               <span className={`pill action-${change.action}`}>{ACTION_LABELS[change.action]}</span>
               <span className="muted change-size">{formatSize(change.size)}</span>
@@ -140,7 +187,8 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
             <label className="check">
               <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
               <span>
-                I understand {plural(removals, "file")} will move to the {trashName(mode)}.{" "}
+                I understand {plural(removals, "file")} will move to the{" "}
+                {twoWay ? "Drive trash or the Recycle Bin, depending on the side" : trashName(mode)}.{" "}
                 {up ? "I can restore them from there for 30 days." : "I can restore them from there."}
               </span>
             </label>
@@ -166,7 +214,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
           <button onClick={onCancel}>Cancel</button>
           <button onClick={onEdit}>Back to pair settings</button>
           <button className="primary" disabled={!confirmed || starting} onClick={() => onStart(acknowledged, phrase)}>
-            {changes === 0 ? "Done" : `Sync ${plural(changes, "change")}`}
+            {startLabel}
           </button>
         </div>
       </section>

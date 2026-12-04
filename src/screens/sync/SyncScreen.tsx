@@ -97,7 +97,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
     try {
       const plan = await planSync(draft.pairId, draft.settings);
       if (mine !== request.current) return;
-      if (direct && !plan.firstReview && plan.confirm === "nothing") {
+      if (direct && !plan.firstReview && !plan.twoWayFirst && plan.confirm === "nothing") {
         await start(plan.id, false, "");
       } else {
         go({ name: "review", draft, plan });
