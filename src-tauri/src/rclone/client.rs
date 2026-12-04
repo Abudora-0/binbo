@@ -1,0 +1,118 @@
+use std::time::Duration;
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::error::{Error, Result};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Authenticated connection to one running rclone RC server.
+#[derive(Clone)]
+pub struct Client {
+    http: reqwest::Client,
+    base: String,
+    user: String,
+    password: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "camelCase"))]
+pub struct Entry {
+    pub path: String,
+    pub name: String,
+    /// -1 when Drive reports no size, as for Google-native files.
+    pub size: i64,
+    #[serde(default)]
+    pub mime_type: String,
+    pub mod_time: String,
+    pub is_dir: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct JobStatus {
+    pub finished: bool,
+    pub success: bool,
+    #[serde(default)]
+    pub error: String,
+}
+
+impl Client {
+    pub fn new(base: String, user: String, password: String) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(REQUEST_TIMEOUT)
+            .build()?;
+        Ok(Self {
+            http,
+            base,
+            user,
+            password,
+        })
+    }
+
+    pub async fn call<T: DeserializeOwned>(&self, method: &str, params: Value) -> Result<T> {
+        let response = self
+            .http
+            .post(format!("{}{method}", self.base))
+            .basic_auth(&self.user, Some(&self.password))
+            .json(&params)
+            .send()
+            .await?;
+
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response.json().await?);
+        }
+        let message = response
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|body| body["error"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| format!("{method} failed with {status}"));
+        Err(Error::Rclone(message))
+    }
+
+    pub async fn version(&self) -> Result<String> {
+        let reply: Value = self.call("core/version", json!({})).await?;
+        Ok(reply["version"].as_str().unwrap_or_default().to_owned())
+    }
+
+    pub async fn list(&self, fs: &str, path: &str) -> Result<Vec<Entry>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            list: Vec<Entry>,
+        }
+        let reply: Reply = self
+            .call("operations/list", json!({ "fs": fs, "remote": path }))
+            .await?;
+        Ok(reply.list)
+    }
+
+    /// Starts a long-running call and returns its job id.
+    pub async fn start_job(&self, method: &str, mut params: Value) -> Result<u64> {
+        #[derive(Deserialize)]
+        struct Reply {
+            jobid: u64,
+        }
+        params["_async"] = Value::Bool(true);
+        let reply: Reply = self.call(method, params).await?;
+        Ok(reply.jobid)
+    }
+
+    pub async fn job_status(&self, job: u64) -> Result<JobStatus> {
+        self.call("job/status", json!({ "jobid": job })).await
+    }
+
+    pub async fn stop_job(&self, job: u64) -> Result<()> {
+        self.call::<Value>("job/stop", json!({ "jobid": job }))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn delete_remote(&self, name: &str) -> Result<()> {
+        self.call::<Value>("config/delete", json!({ "name": name }))
+            .await?;
+        Ok(())
+    }
+}

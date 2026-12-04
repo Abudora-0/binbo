@@ -1,0 +1,223 @@
+# Binbo: Build Spec (v1)
+
+## 1. What Binbo is
+A lightweight, fast, reliable Windows desktop app that manages several Google Drive accounts in one place: browse them, see storage, and keep local folders in step with Drive folders. It is a GUI on top of rclone. It is NOT a new sync engine.
+
+Personal-use project first. Non-goals for v1: collaboration features, Google Docs/Sheets editing or export, non-Google providers, cross-account search, mobile, web version.
+
+## 2. Platforms
+- Windows 10/11 first.
+- Linux later. Keep ALL OS-specific code (paths, autostart, mounting, tray, credential storage) in one module `src-tauri/src/platform/` behind a trait, with a Windows implementation.
+
+## 3. Stack (all free/open source)
+- Tauri 2 (Rust backend, system webview)
+- React + TypeScript + Vite frontend (plain CSS variables for theming, no heavy UI kit)
+- rclone bundled as a Tauri sidecar, run as `rclone rcd`
+- SQLite for app state
+- Fonts self-hosted in the app bundle (no runtime requests to Google Fonts)
+
+## 4. Architecture
+- Backend spawns `rclone rcd` bound to 127.0.0.1 on a random free port, with a random user/password generated on every launch. The RC port is never exposed beyond localhost.
+- Frontend talks to rclone only through one typed API layer (`src/api/rclone.ts`).
+- Single instance only: a second launch focuses the existing window.
+- If rclone crashes, restart it and surface an error.
+- The user supplies their OWN Google OAuth client ID and secret (Settings), never rclone's shared default.
+- Accounts are generic (`provider` field, "gdrive" for now) so other rclone backends can be added later.
+
+## 5. Data model (SQLite)
+- Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at
+- FolderPair: id, account_id, local_path, remote_path, mode ("one_way_up" | "one_way_down" | "two_way"), skip_gdocs (bool, default true), schedule ("manual" | "hourly" | "daily", default manual), enabled, last_run_at, last_status
+- SyncJob: id, pair_id, started_at, finished_at, status, files_added, files_updated, files_trashed, bytes, error_summary
+- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct)
+
+## 6. Safety rules (hard requirements)
+1. One-way is the default. Two-way is opt-in per pair, tagged "Advanced", with a warning, and uses `--resilient`. Check that the bundled rclone version supports the conflict options (copy both and rename one as a conflict copy); if not, say so in the UI.
+2. Every new pair's first sync is a dry run the user must review. Dry runs use `--dry-run`.
+3. Deletions always go to the Drive trash (rclone `--drive-use-trash`, the default). Never permanent delete. Files deleted from the local side by a down-sync go to the Recycle Bin.
+4. If a dry run contains any deletions, require confirmation: a checkbox for normal cases.
+5. Mass-delete protection: if deletions exceed the user's limit (10 / 20 / 30% of the pair's files, default 20%), pause and require typing `DELETE <n>`. Also pass rclone's `--max-delete` where supported as a second layer.
+6. Google-native files (Docs, Sheets, Slides) are skipped in sync (`--drive-skip-gdocs`), counted in the summary, and still shown in the browser with "Open in browser".
+7. Never log tokens or secrets. Protect the rclone config (rclone config encryption and/or the OS credential store).
+8. Crash safety: an interrupted sync must resume cleanly and never leave inconsistent state.
+9. Rate limits: back off on Google throttling. Default 4 concurrent transfers, adjustable 1-8.
+
+## 7. Design system
+
+### Typography
+- Headings and big numbers: **Young Serif** (400)
+- Interface text: **Schibsted Grotesk** (400, 500, 600, 700)
+- Wordmark: "binbo" lowercase, Schibsted Grotesk 700, letter-spacing -0.04em
+- Paths and the confirmation phrase: system monospace (ui-monospace, Consolas)
+- Labels/eyebrows: 11px, weight 600, uppercase, letter-spacing 0.14em, muted color
+- Use `font-variant-numeric: tabular-nums` for sizes and counts
+
+### Color tokens
+
+| Token | Light | Dark |
+|---|---|---|
+| ground (window) | #F5F1D6 | #0F1A2E |
+| panel | #FFFEF6 | #16233B |
+| ink | #14213D | #EEF3FF |
+| muted | #47557A | #A9B7D6 |
+| rule | #DAD6A8 | #2A3A5C |
+| rule2 (strong border) | #B3B27F | #41567F |
+| accent | #2F6FDB | #6FA1F5 |
+| accentText | #1F4FB0 | #8DB6FF |
+| onAccent | #FFFFFF | #0A1530 |
+
+Semantic pills:
+- Add (green): bg #D5EBDD / ink #1F6B3C; dark bg #1A3B2A / ink #7FDDA6
+- Update (blue): bg #D8E6FB / ink #1F4FB0; dark bg #1B2D55 / ink #8DB6FF
+- Trash (yellow): bg #FBEBB3 / ink #5C4100; dark bg #4A3D12 / ink #F5D26B
+- Warning banner: bg #FBEBB3, border #C98A00, ink #3D2B00; dark bg #4A3D12, border #F5C531, ink #FBEFC4
+- Problem badge: #C2362B
+
+### Drive colors (assigned by account order, cycling)
+| Slot | Name | Light solid | Light tint | Text on solid | Dark solid | Dark tint | Dark text on solid |
+|---|---|---|---|---|---|---|---|
+| 0 | blue | #2F6FDB | #D8E6FB | #FFFFFF | #6FA1F5 | #1B2D55 | #0A1530 |
+| 1 | green | #1F7A45 (tab) / #2E9E5B (folder icon) | #D5EBDD | #FFFFFF | #5FCB8A | #1A3B2A | #08210F |
+| 2 | yellow | #F2B705 | #FBEBB3 | #2B2100 | #F5C531 | #4A3D12 | #2B2100 |
+| 3 | sky | #4DA3E8 | #D6EAF9 | #0B1B33 | #79BFF0 | #1B3A52 | #0B1B33 |
+
+### Shape language
+- Main panel radius: `0 24px 24px 24px` when under a tab, otherwise `6px 22px 22px 22px`. The square top-left corner is intentional.
+- Cards: 14-18px. Pills and buttons: fully rounded (999px). Inputs: 10px.
+- Panel top band: 4-5px in the active drive's color.
+- Shadow (light): `0 18px 40px -26px rgba(20,33,61,0.45)`; dark: `0 24px 48px -28px rgba(0,0,0,0.7)`.
+- Dashed borders (1.5px) for "pair" cards and selected-file panels.
+
+### Folder tabs (drive switcher)
+- One tab per drive, shaped like a file-folder tab: `clip-path: polygon(0 100%, 0 14px, 12px 0, calc(100% - 30px) 0, 100% 100%)`
+- Tabs overlap by 16px (negative margin-left). The active tab sits 4px lower, uses the drive's solid color, and joins the panel below. Inactive tabs use the drive's tint.
+- Each tab shows: name, "X GB free", and a 4px storage bar.
+- Left padding 24px, right padding 42px, min-width 150px.
+
+### Drives are always shown as small folder icons
+Wherever a drive appears with a color marker (account chooser, tray drive grid), use a small folder icon in the drive color, never a dot or square. The only exception is the Settings sidebar, whose small squares mark sections, not drives.
+
+Folder icon (viewBox `0 5 30 26`):
+```svg
+<path d="M2 9a2 2 0 0 1 2-2h8l3 3h11a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="DRIVE_COLOR"/>
+<path d="M2 15h26v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="#fff" fill-opacity=".28"/>
+```
+
+### File-type icons
+Each file gets an icon by type (viewBox `0 0 30 36`): document sheet with a folded corner plus a glyph. Colors (light / dark):
+- folder: #F2B705 / #F5C531 (glyph #2B2100)
+- document (docx, gdoc): #2F6FDB / #6FA1F5 (lines)
+- spreadsheet (xlsx, csv, gsheet): #1F7A45 / #5FCB8A (grid)
+- pdf: #1F3A8A / #7C97F0 (bookmark)
+- archive (zip): #C98A00 / #E0A81B (zipper)
+- video: #1E8FA8 (play triangle)
+- design file (fig): #6FA21A (three circles)
+- anything else: neutral sheet with no glyph
+
+Sheet body: `M5 2h14l8 8v22a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z`; fold: `M19 2v6a2 2 0 0 0 2 2h6z` with white at 45% opacity.
+
+### Theme
+Light and dark, switchable in Settings (System / Light / Dark). System follows Windows.
+
+## 8. Logo
+A storage box with three documents inside. Use the mark alone for the app icon, tray, taskbar and window icon. Use mark + wordmark in the app header.
+
+Light version:
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <g transform="translate(16 8) rotate(-9 13 50)">
+    <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" fill="#2E9E5B"/>
+    <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".5"/>
+    <path d="M6 18H20M6 24H20M6 30H14" stroke="#fff" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+  </g>
+  <g transform="translate(58 8) rotate(9 13 50)">
+    <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" fill="#9CC0F7"/>
+    <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55"/>
+    <path d="M6 18H20M6 24H20M6 30H14" stroke="#1F3A8A" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+  </g>
+  <g transform="translate(37 2)">
+    <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" fill="#F2B705"/>
+    <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55"/>
+    <path d="M6 18H20M6 24H20M6 30H14" stroke="#2B2100" stroke-opacity=".65" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+  </g>
+  <rect x="12" y="46" width="76" height="46" rx="7" fill="#2F6FDB"/>
+  <rect x="8" y="40" width="84" height="12" rx="6" fill="#1F3A8A"/>
+  <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity=".9"/>
+</svg>
+```
+Dark version colors: box body #6FA1F5, rim #4A73D8, left file #5FCB8A (its text lines #08210F), middle file #F5C531, right file #B9D3FA. In the dark UI the header mark uses the dark colors; on a dark rounded tile (#14213D) for the app icon.
+Generate `.ico`/`.png` sizes with `tauri icon` from the SVG. At 16-20px the text lines disappear but the folded corners still read; check the tray icon on real Windows backgrounds.
+
+## 9. Screens
+
+All screens: header with the mark + "binbo" wordmark on the left and a theme toggle on the right, drive tabs where relevant, panels with the tab-continuity radius, and Young Serif titles with a 56x5px accent bar in the drive color.
+
+### 9.1 File browser (main screen)
+- Drive tabs across the top (see Folder tabs). Switching tabs switches the drive.
+- Panel top band in the active drive's color.
+- Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: checkbox, file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
+- Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not in a synced pair" or "Google-native · skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to Drive trash (yellow-toned).
+- Google-native files: Download is disabled and an "Open in browser" button appears.
+- Footer note under the list: item count and a hint that Google-native files open in the browser.
+- v1: actions apply to one highlighted file. Multi-select with bulk actions comes later. Moving between accounts is v1.x.
+
+### 9.2 New folder pair
+Four numbered cards (numbers in accent color, Young Serif):
+1. **Which drive?** One button per account: folder icon in the drive color, name, "X GB free". Selected = 2px accent border + tinted fill.
+2. **Which folders?** Two labeled inputs ("On this PC" and "In <drive>") each with a Browse button.
+3. **Which direction?** Three cards: One-way up (tag "Default"), One-way down (tag "Safe"), Two-way (tag "Advanced"). Each shows two small folder icons joined by an arrow (up →, down ←, two-way ↔). Folder colors alternate between the three drive colors across the cards. Choosing Two-way shows a warning note.
+4. **Options:** switch "Skip Google Docs, Sheets and Slides" (on by default); "Ask before deleting anything" (locked, "Always on"); "When to check for changes" chips: Manual only (default) / Every hour / Every day.
+
+Right column: an "In plain words" card with a Young Serif sentence built from the choices (e.g. "Documents\Thesis on this PC is sent up to University /Thesis."), a one-line consequence note, and a short summary of drive, Docs/Sheets handling and schedule. Under it: **Preview changes** (primary), **Save without syncing**, and the note "Nothing syncs until you have reviewed the dry run."
+
+### 9.3 Dry-run preview
+- Breadcrumb `Sync pairs / <local path> / Review`, eyebrow "Dry run · nothing has changed yet", title "Review before syncing".
+- Pair strip: this-PC path, direction pill, drive path, file count.
+- Three summary tiles with a 5px colored top edge: To add (green), To update (blue), To move to Drive trash (yellow), each with a big count and "files · size".
+- Mass-delete state: when deletions exceed the limit, the trash tile gets a thicker yellow border and a banner (role=alert) reads: "Sync paused by the safety check. N of M files in this pair would be removed from the drive. That is X%, above the 20% limit. This usually means the local folder moved, was emptied, or is on a drive that is not connected. Check <path> before you go on."
+- "What will change": filter chips (All / Add / Update / Trash with counts), then rows: file-type icon, name, a detail line ("New on this PC", "Newer on this PC", "Missing on this PC · goes to Drive trash"), an action pill, and a size. Footer note "Showing X of Y changes."
+- Confirm bar:
+  - Normal case with deletions: checkbox "I understand N files will move to the Drive trash. I can restore them from there for 30 days." (verify the 30-day figure against Google's current policy.) The sync button stays disabled until it is ticked.
+  - Mass-delete case: input requiring `DELETE <n>` (case-insensitive) before the sync button enables.
+  - Buttons: Cancel, Back to pair settings, **Sync N changes** (primary, disabled until confirmed).
+
+### 9.4 Settings
+Left nav (small colored squares are section markers, not folders, and stay as squares), cards with a colored top edge:
+- **Google connection:** Client ID, Client secret (password field), a "Connected" pill, and the note that the Google app should be set to "In production" so sign-ins do not expire after 7 days.
+- **Safety:** mass-delete limit chips (10% / 20% / 30%, default 20%); "Dry run before the first sync" and "Deleted files go to the Drive trash" shown as "Always on".
+- **Speed and limits:** files at the same time (stepper 1-8, default 4); upload speed limit chips (No limit, 1, 5, 10 MB/s).
+- **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).
+- **Mounting drives:** WinFsp status box. Installed = green box with a note. Missing = yellow box, a note that everything else works without it, and a button that opens the WinFsp download page. Detect WinFsp at startup.
+- **Appearance:** Theme chips: System / Light / Dark.
+- **About and help:** Open log folder, Copy diagnostics, Check for updates, and the note that Binbo talks to its sync engine on this PC only.
+
+### 9.5 Tray menu
+A popup above the taskbar tray icon:
+- Header with the mark, "binbo", a status line ("Syncing 1 pair · last checked 2 minutes ago" or "Paused · nothing will sync until you resume"), and a 5px top edge (blue when syncing, grey when paused).
+- **Drives:** a 2-column grid of equal cells. Each cell has the drive's folder icon on the left, with the name and "X GB free" stacked beside it. More drives continue the grid onto new rows.
+- **Folder pairs:** each row has the local path, a status (In step, Syncing 63%, Review, Paused) and "<drive> · direction". A syncing pair shows a 5px progress bar.
+- **Sync all** (primary) and **Pause all / Resume**. Pausing changes the status line and the tray icon.
+- Menu items: Open Binbo, Settings, Quit Binbo ("Stops all syncing").
+- **Tray icon states**, which differ by badge shape as well as color: in step (no badge), syncing (blue badge, up arrow), needs your review (yellow badge, exclamation mark), problem (red badge, cross), paused (grey badge, two bars).
+
+## 10. Features by phase
+**v1 (build now):** everything in section 9; account add/remove via rclone OAuth; per-drive storage and a combined free-space total; file browser actions; folder pairs with dry run; one-way and opt-in two-way; sync progress, history and cancel; tray and background sync; mounting with WinFsp detection; autostart.
+**v1.x (do not build yet, do not block):** cross-account search (SQLite FTS5 index from `rclone lsjson -R`), duplicate finder using Drive hashes, move/copy between accounts, storage balancer, ignore rules, trash and recovery view, multi-select with bulk actions, other rclone providers.
+
+## 11. Performance targets
+- Idle RAM (app + rclone) under about 100 MB with 3 accounts connected.
+- Cold start to a usable window under 2 seconds.
+- All rclone calls async with loading states. No polling while the window is hidden, beyond what scheduled sync needs.
+
+## 12. Build order (give Claude Code ONE milestone at a time; verify before the next)
+- **M1:** Tauri shell, spawn and stop `rclone rcd` safely, auth with your own client ID, list the root of two accounts.
+- **M2:** Account manager, storage dashboard, drive tabs, file browser (read-only first, then actions).
+- **M3:** Folder pairs, New pair screen, dry-run preview with the safety rules, one-way sync, progress, history.
+- **M4:** Tray, background sync, Settings, autostart, theme.
+- **M5:** Mounting with WinFsp detection. Opt-in two-way sync.
+- **M6:** Polish, error handling, installer build, tray-icon check on real Windows.
+
+## 13. Testing
+Test all sync logic on throwaway folders and a spare Drive account before real data. Cover: name collisions, duplicate Drive filenames, large files, interrupted transfers, token expiry, revoked access, mass-delete protection, and Google-native files being skipped.
+
+## 14. Visual reference
+The five approved screens (file browser, new folder pair, dry-run preview in both states, settings, tray menu) are in [design/Binbo Screens.html](design/Binbo%20Screens.html), light and dark. Treat them as the visual target; this spec has the exact values.

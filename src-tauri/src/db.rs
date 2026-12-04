@@ -1,0 +1,186 @@
+use std::{
+    path::Path,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::Serialize;
+
+use crate::error::Result;
+
+const COLOR_SLOTS: i64 = 4;
+
+/// Applied in order. `user_version` records how many have run.
+const MIGRATIONS: &[&str] = &["
+    CREATE TABLE accounts (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        display_name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        rclone_remote_name TEXT NOT NULL UNIQUE,
+        provider           TEXT NOT NULL,
+        color_slot         INTEGER NOT NULL CHECK (color_slot BETWEEN 0 AND 3),
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+"];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: i64,
+    pub display_name: String,
+    pub rclone_remote_name: String,
+    pub provider: String,
+    pub color_slot: i64,
+    pub created_at: String,
+}
+
+const ACCOUNT_COLUMNS: &str =
+    "id, display_name, rclone_remote_name, provider, color_slot, created_at";
+
+impl Account {
+    fn from_row(row: &Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            display_name: row.get(1)?,
+            rclone_remote_name: row.get(2)?,
+            provider: row.get(3)?,
+            color_slot: row.get(4)?,
+            created_at: row.get(5)?,
+        })
+    }
+}
+
+pub struct Db(Mutex<Connection>);
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::from_connection(Connection::open(path)?)
+    }
+
+    fn from_connection(mut connection: Connection) -> Result<Self> {
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        migrate(&mut connection)?;
+        Ok(Self(Mutex::new(connection)))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM accounts ORDER BY id"
+        ))?;
+        let accounts = statement
+            .query_map([], Account::from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(accounts)
+    }
+
+    pub fn account(&self, id: i64) -> Result<Option<Account>> {
+        Ok(self
+            .lock()
+            .query_row(
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE id = ?1"),
+                [id],
+                Account::from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn account_name_taken(&self, name: &str) -> Result<bool> {
+        Ok(self.lock().query_row(
+            "SELECT EXISTS (SELECT 1 FROM accounts WHERE display_name = ?1)",
+            [name],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn insert_account(&self, name: &str, remote: &str, provider: &str) -> Result<Account> {
+        let account = self.lock().query_row(
+            &format!(
+                "INSERT INTO accounts (display_name, rclone_remote_name, provider, color_slot)
+                 VALUES (?1, ?2, ?3, coalesce(
+                     (SELECT (color_slot + 1) % ?4 FROM accounts ORDER BY id DESC LIMIT 1), 0))
+                 RETURNING {ACCOUNT_COLUMNS}"
+            ),
+            params![name, remote, provider, COLOR_SLOTS],
+            Account::from_row,
+        )?;
+        Ok(account)
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .lock()
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )?;
+        Ok(())
+    }
+}
+
+fn migrate(connection: &mut Connection) -> Result<()> {
+    let applied: usize = connection.query_row("PRAGMA user_version", [], |row| {
+        row.get::<_, i64>(0).map(|version| version as usize)
+    })?;
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(sql)?;
+        transaction.pragma_update(None, "user_version", index as i64 + 1)?;
+        transaction.commit()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Db {
+        Db::from_connection(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn color_slots_cycle_in_account_order() {
+        let db = db();
+        let slots: Vec<i64> = (0..6)
+            .map(|n| {
+                db.insert_account(&format!("Drive {n}"), &format!("gd_{n}"), "gdrive")
+                    .unwrap()
+                    .color_slot
+            })
+            .collect();
+        assert_eq!(slots, [0, 1, 2, 3, 0, 1]);
+    }
+
+    #[test]
+    fn account_names_are_unique_ignoring_case() {
+        let db = db();
+        db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        assert!(db.account_name_taken("personal").unwrap());
+        assert!(db.insert_account("PERSONAL", "gd_b", "gdrive").is_err());
+    }
+
+    #[test]
+    fn settings_are_overwritten() {
+        let db = db();
+        db.set_setting("client_id", "one").unwrap();
+        db.set_setting("client_id", "two").unwrap();
+        assert_eq!(db.setting("client_id").unwrap().as_deref(), Some("two"));
+    }
+}

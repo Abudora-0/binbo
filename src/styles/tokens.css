@@ -1,0 +1,105 @@
+:root {
+  color-scheme: light;
+
+  --ground: #f5f1d6;
+  --panel: #fffef6;
+  --ink: #14213d;
+  --muted: #47557a;
+  --rule: #dad6a8;
+  --rule2: #b3b27f;
+  --accent: #2f6fdb;
+  --accent-text: #1f4fb0;
+  --on-accent: #ffffff;
+  --row-selected: #eaf1fd;
+
+  --add-bg: #d5ebdd;
+  --add-ink: #1f6b3c;
+  --update-bg: #d8e6fb;
+  --update-ink: #1f4fb0;
+  --trash-bg: #fbebb3;
+  --trash-ink: #5c4100;
+  --warning-bg: #fbebb3;
+  --warning-border: #c98a00;
+  --warning-ink: #3d2b00;
+  --problem: #c2362b;
+
+  --drive-0: #2f6fdb;
+  --drive-0-tint: #d8e6fb;
+  --drive-0-on: #ffffff;
+  --drive-0-icon: #2f6fdb;
+  --drive-1: #1f7a45;
+  --drive-1-tint: #d5ebdd;
+  --drive-1-on: #ffffff;
+  --drive-1-icon: #2e9e5b;
+  --drive-2: #f2b705;
+  --drive-2-tint: #fbebb3;
+  --drive-2-on: #2b2100;
+  --drive-2-icon: #f2b705;
+  --drive-3: #4da3e8;
+  --drive-3-tint: #d6eaf9;
+  --drive-3-on: #0b1b33;
+  --drive-3-icon: #4da3e8;
+
+  --logo-file-left: #2e9e5b;
+  --logo-file-left-lines: #ffffff;
+  --logo-file-middle: #f2b705;
+  --logo-file-right: #9cc0f7;
+  --logo-body: #2f6fdb;
+  --logo-rim: #1f3a8a;
+
+  --shadow: 0 18px 40px -26px rgba(20, 33, 61, 0.45);
+  --mono: ui-monospace, Consolas, monospace;
+  --serif: "Young Serif", Georgia, serif;
+  --sans: "Schibsted Grotesk", system-ui, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ground: #0f1a2e;
+  --panel: #16233b;
+  --ink: #eef3ff;
+  --muted: #a9b7d6;
+  --rule: #2a3a5c;
+  --rule2: #41567f;
+  --accent: #6fa1f5;
+  --accent-text: #8db6ff;
+  --on-accent: #0a1530;
+  --row-selected: #1b2d55;
+
+  --add-bg: #1a3b2a;
+  --add-ink: #7fdda6;
+  --update-bg: #1b2d55;
+  --update-ink: #8db6ff;
+  --trash-bg: #4a3d12;
+  --trash-ink: #f5d26b;
+  --warning-bg: #4a3d12;
+  --warning-border: #f5c531;
+  --warning-ink: #fbefc4;
+
+  --drive-0: #6fa1f5;
+  --drive-0-tint: #1b2d55;
+  --drive-0-on: #0a1530;
+  --drive-0-icon: #6fa1f5;
+  --drive-1: #5fcb8a;
+  --drive-1-tint: #1a3b2a;
+  --drive-1-on: #08210f;
+  --drive-1-icon: #5fcb8a;
+  --drive-2: #f5c531;
+  --drive-2-tint: #4a3d12;
+  --drive-2-on: #2b2100;
+  --drive-2-icon: #f5c531;
+  --drive-3: #79bff0;
+  --drive-3-tint: #1b3a52;
+  --drive-3-on: #0b1b33;
+  --drive-3-icon: #79bff0;
+
+  --logo-file-left: #5fcb8a;
+  --logo-file-left-lines: #08210f;
+  --logo-file-middle: #f5c531;
+  --logo-file-right: #b9d3fa;
+  --logo-body: #6fa1f5;
+  --logo-rim: #4a73d8;
+
+  --shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.7);
+}

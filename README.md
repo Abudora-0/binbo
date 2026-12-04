@@ -1,0 +1,40 @@
+# Binbo
+
+A small Windows desktop app that manages several Google Drive accounts in one place.
+It is a GUI on top of [rclone](https://rclone.org/), built with Tauri 2 and React.
+
+- Spec and milestones: [docs/SPEC.md](docs/SPEC.md)
+- Google sign-in setup: [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md)
+
+## Prerequisites
+- Node 22 or newer and pnpm
+- Rust (stable, MSVC) and the Visual Studio C++ build tools with a Windows SDK
+- WebView2 (part of Windows 11)
+- rclone 1.68 or newer: `winget install Rclone.Rclone`
+
+## Run
+```powershell
+pnpm install
+pnpm app
+```
+
+`pnpm app` copies your installed rclone into `src-tauri/binaries/` (set `RCLONE_PATH` to use
+another one) and starts the app in development mode.
+
+## Test
+```powershell
+pnpm sidecar
+pnpm build
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+## Layout
+| Path | Contents |
+|---|---|
+| `src/` | React UI. `src/api/rclone.ts` is its only route to the backend. |
+| `src-tauri/src/rclone/` | Starting, supervising and calling `rclone rcd` |
+| `src-tauri/src/platform/` | Everything specific to one operating system |
+
+## Where data lives
+`%LOCALAPPDATA%\app.binbo.desktop` holds the database, logs and the encrypted rclone config.
+The config password and Google client secret are in Windows Credential Manager.
