@@ -28,12 +28,20 @@ pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+One test is skipped by default because it leaves a few small `binbo-test` files in your
+Recycle Bin. Run it after changing down-sync:
+
+```powershell
+cargo test --manifest-path src-tauri/Cargo.toml --test sync -- --ignored
+```
+
 ## Layout
 | Path | Contents |
 |---|---|
 | `src/` | React UI. `src/api/rclone.ts` is its only route to the backend. |
 | `src-tauri/src/rclone/` | Starting, supervising and calling `rclone rcd` |
 | `src-tauri/src/drive.rs` | File operations on one account, including the no-overwrite checks |
+| `src-tauri/src/sync/` | Folder pairs, dry runs, the safety rules, runs and history |
 | `src-tauri/src/platform/` | Everything specific to one operating system |
 
 ## Where data lives

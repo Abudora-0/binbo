@@ -1,0 +1,220 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { useState, type ReactNode } from "react";
+import type { Account, Mode, PairSettings } from "../../api/rclone";
+import { Dialog } from "../../components/Dialog";
+import { driveStyle } from "../../components/driveStyle";
+import { FolderIcon } from "../../components/FolderIcon";
+import { FolderPicker } from "../../components/FolderPicker";
+import { PathText } from "../../components/PathText";
+import { freeText, type StorageMap } from "../../useStorage";
+import { remoteLabel } from "./labels";
+
+interface Props {
+  title: string;
+  accounts: Account[];
+  storage: StorageMap;
+  initial: PairSettings;
+  ready: boolean;
+  error: string | null;
+  onPreview: (settings: PairSettings) => void;
+  onSave: (settings: PairSettings) => void;
+  onBack: () => void;
+}
+
+const DIRECTIONS: { mode: Mode | null; title: string; tag: string; note: string; arrow: string }[] = [
+  { mode: "one_way_up", title: "One-way up", tag: "Default", note: "The drive follows this PC.", arrow: "→" },
+  { mode: "one_way_down", title: "One-way down", tag: "Safe", note: "This PC follows the drive.", arrow: "←" },
+  { mode: null, title: "Two-way", tag: "Advanced", note: "Changes travel both ways. Comes in a later version.", arrow: "↔" },
+];
+
+export function PairForm({ title, accounts, storage, initial, ready, error, onPreview, onSave, onBack }: Props) {
+  const [settings, setSettings] = useState(initial);
+  const [remote, setRemote] = useState(remoteLabel(initial.remotePath));
+  const [picking, setPicking] = useState<string | null>(null);
+
+  const account = accounts.find((a) => a.id === settings.accountId) ?? accounts[0]!;
+  const remotePath = remote.trim().replace(/^\/+|\/+$/g, "");
+  const wanted = { ...settings, accountId: account.id, remotePath };
+  const up = settings.mode === "one_way_up";
+  const complete = settings.localPath.trim() !== "" && (!up || remotePath !== "");
+  const set = (change: Partial<PairSettings>) => setSettings({ ...settings, ...change });
+
+  async function browseLocal() {
+    const picked = await open({ directory: true, title: "Choose the folder on this PC" });
+    if (picked) set({ localPath: picked });
+  }
+
+  const local = settings.localPath.trim() ? <PathText path={settings.localPath.trim()} /> : "A folder on this PC";
+  const there = (
+    <>
+      {account.displayName} <PathText path={remoteLabel(remotePath)} />
+    </>
+  );
+
+  return (
+    <div className="pair-form">
+      <div className="screen-title">
+        <button className="link" onClick={onBack}>Sync pairs</button>
+        <span className="eyebrow">Keep a folder in step with a drive</span>
+        <h1>{title}</h1>
+      </div>
+
+      <div className="columns">
+        <div className="column-main">
+          <Step number={1} title="Which drive?">
+            <div className="choices" role="group" aria-label="Drive">
+              {accounts.map((a) => (
+                <button
+                  key={a.id}
+                  className="choice"
+                  aria-pressed={a.id === account.id}
+                  onClick={() => set({ accountId: a.id })}
+                >
+                  <span className="choice-title">
+                    <FolderIcon slot={a.colorSlot} />
+                    {a.displayName}
+                  </span>
+                  <span className="muted">{freeText(storage[a.id])}</span>
+                </button>
+              ))}
+            </div>
+          </Step>
+
+          <Step number={2} title="Which folders?">
+            <div className="form-row">
+              <div className="field">
+                <label className="eyebrow" htmlFor="pair-local">On this PC</label>
+                <div className="with-button">
+                  <input
+                    id="pair-local"
+                    value={settings.localPath}
+                    onChange={(e) => set({ localPath: e.target.value })}
+                    placeholder="C:\Users\you\Documents\Thesis"
+                    spellCheck={false}
+                  />
+                  <button onClick={browseLocal}>Browse</button>
+                </div>
+              </div>
+              <div className="field">
+                <label className="eyebrow" htmlFor="pair-remote">In {account.displayName}</label>
+                <div className="with-button">
+                  <input id="pair-remote" value={remote} onChange={(e) => setRemote(e.target.value)} spellCheck={false} />
+                  <button onClick={() => setPicking(remotePath)} disabled={!ready}>Browse</button>
+                </div>
+              </div>
+            </div>
+          </Step>
+
+          <Step number={3} title="Which direction?">
+            <div className="choices" role="group" aria-label="Direction">
+              {DIRECTIONS.map((direction, index) => (
+                <button
+                  key={direction.title}
+                  className="choice direction"
+                  aria-pressed={direction.mode === settings.mode}
+                  disabled={!direction.mode}
+                  onClick={() => direction.mode && set({ mode: direction.mode })}
+                >
+                  <span className="split">
+                    <span className="choice-title">{direction.title}</span>
+                    <span className="pill">{direction.tag}</span>
+                  </span>
+                  <span className="direction-art" aria-hidden="true">
+                    <FolderIcon slot={(index % 3) as Account["colorSlot"]} />
+                    {direction.arrow}
+                    <FolderIcon slot={((index + 1) % 3) as Account["colorSlot"]} />
+                  </span>
+                  <span className="muted">{direction.note}</span>
+                </button>
+              ))}
+            </div>
+          </Step>
+
+          <Step number={4} title="Options">
+            <div className="option">
+              <div>
+                <strong>Skip Google Docs, Sheets and Slides</strong>
+                <p className="muted">They are not real files and use no storage. You still see them in the browser.</p>
+              </div>
+              <button
+                className="switch"
+                role="switch"
+                aria-checked={settings.skipGdocs}
+                aria-label="Skip Google Docs, Sheets and Slides"
+                onClick={() => set({ skipGdocs: !settings.skipGdocs })}
+              />
+            </div>
+            <div className="option">
+              <div>
+                <strong>Ask before deleting anything</strong>
+                <p className="muted">Removed files go to the Drive trash or the Recycle Bin, never deleted for good.</p>
+              </div>
+              <span className="pill">Always on</span>
+            </div>
+            <div className="option">
+              <div>
+                <strong>When to check for changes</strong>
+                <p className="muted">Scheduled checks arrive together with background sync.</p>
+              </div>
+              <div className="chips" role="group" aria-label="Schedule">
+                <button className="chip" aria-pressed="true">Manual only</button>
+                <button className="chip" aria-pressed="false" disabled>Every hour</button>
+                <button className="chip" aria-pressed="false" disabled>Every day</button>
+              </div>
+            </div>
+          </Step>
+        </div>
+
+        <aside className="column-side">
+          <section className="panel" style={driveStyle(account.colorSlot)}>
+            <div className="eyebrow">In plain words</div>
+            <p className="sentence">
+              {up ? <>{local} on this PC is sent up to {there}.</> : <>{there} is copied down to {local} on this PC.</>}
+            </p>
+            <p className="muted">
+              {up
+                ? "Files you remove here move to the Drive trash once you confirm. Changes made only in the drive folder are replaced."
+                : "Files removed in Drive move to the Recycle Bin here once you confirm. Changes made only on this PC are replaced."}
+            </p>
+            <dl className="facts">
+              <div><dt>Drive:</dt><dd>{account.displayName} · {freeText(storage[account.id])}</dd></div>
+              <div><dt>Google Docs, Sheets and Slides:</dt><dd>{settings.skipGdocs ? "Skipped" : "Exported as Office files"}</dd></div>
+              <div><dt>Checks:</dt><dd>Manual only</dd></div>
+            </dl>
+          </section>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary large" disabled={!complete || !ready} onClick={() => onPreview(wanted)}>
+            Preview changes
+          </button>
+          <button className="large" disabled={!complete} onClick={() => onSave(wanted)}>Save without syncing</button>
+          <p className="muted">Nothing syncs until you have reviewed the dry run.</p>
+        </aside>
+      </div>
+
+      {picking !== null && (
+        <Dialog
+          title="Folder in the drive"
+          submitLabel="Use this folder"
+          canSubmit={!up || picking !== ""}
+          onSubmit={async () => setRemote(remoteLabel(picking))}
+          onClose={() => setPicking(null)}
+        >
+          <FolderPicker accountId={account.id} driveName={account.displayName} path={picking} onPath={setPicking} />
+          <p className="muted">For a new folder, type its name in the box instead.</p>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+  return (
+    <section className="panel step">
+      <div className="step-title">
+        <span>{number}</span>
+        <h2>{title}</h2>
+      </div>
+      {children}
+    </section>
+  );
+}

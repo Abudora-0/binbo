@@ -27,12 +27,13 @@ export const isNative = (entry: Entry) => !entry.isDir && entry.size < 0;
 
 const extensionOf = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 
-export function kindOf(entry: Entry): Kind {
-  if (entry.isDir) return "folder";
-  const extension = extensionOf(entry.name);
+export function kindOfFile(name: string): Kind {
+  const extension = extensionOf(name);
   const match = Object.entries(EXTENSIONS).find(([, list]) => list.includes(extension));
   return (match?.[0] as Kind | undefined) ?? "other";
 }
+
+export const kindOf = (entry: Entry): Kind => (entry.isDir ? "folder" : kindOfFile(entry.name));
 
 /** rclone lists a native file with the extension it would export to. Hide that. */
 export function exportSuffix(entry: Entry): string {

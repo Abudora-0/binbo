@@ -75,6 +75,7 @@ enum Control {
 
 #[derive(Clone)]
 pub struct Engine {
+    launch: Arc<Launch>,
     state: watch::Receiver<State>,
     sign_in_link: Arc<watch::Sender<Option<String>>>,
     control: mpsc::Sender<Control>,
@@ -89,8 +90,10 @@ impl Engine {
         });
         let (control, commands) = mpsc::channel(4);
         let sign_in_link = Arc::new(watch::Sender::new(None));
-        let supervisor = supervise(launch, state_sender, commands, sign_in_link.clone());
+        let launch = Arc::new(launch);
+        let supervisor = supervise(launch.clone(), state_sender, commands, sign_in_link.clone());
         let engine = Self {
+            launch,
             state,
             sign_in_link,
             control,
@@ -104,6 +107,12 @@ impl Engine {
             .client
             .clone()
             .ok_or(Error::EngineUnavailable)
+    }
+
+    /// A one-off rclone command against the same config, for output the daemon
+    /// cannot report. The caller spawns it and ties it to our lifetime.
+    pub fn command(&self) -> Result<Command> {
+        isolated_command(&self.launch, &(self.launch.password)()?)
     }
 
     pub fn status(&self) -> Status {
@@ -143,7 +152,7 @@ enum Next {
 }
 
 async fn supervise(
-    launch: Launch,
+    launch: Arc<Launch>,
     state: watch::Sender<State>,
     mut commands: mpsc::Receiver<Control>,
     sign_in_link: Arc<watch::Sender<Option<String>>>,
@@ -254,30 +263,14 @@ impl Process {
         let secret = random::hex::<32>()?;
         let platform = platform::current();
 
-        let mut command = Command::new(&launch.binary);
+        let mut command = isolated_command(launch, &password)?;
         command
             .arg("rcd")
-            .arg("--config")
-            .arg(&launch.config)
             .args(["--rc-addr", "127.0.0.1:0"])
-            .args(["--ask-password=false", "--drive-use-trash=true"])
-            .args(["--rc-job-expire-duration", "24h"]);
-        // Settings from the user's own rclone setup must not leak into ours.
-        for (name, _) in env::vars_os() {
-            if name.to_string_lossy().starts_with("RCLONE_") {
-                command.env_remove(name);
-            }
-        }
-        // Credentials go through the environment so they stay out of process listings.
-        command
+            .args(["--rc-job-expire-duration", "24h"])
+            // Through the environment so they stay out of process listings.
             .env("RCLONE_RC_USER", &user)
-            .env("RCLONE_RC_PASS", &secret)
-            .env("RCLONE_CONFIG_PASS", &password)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        platform.prepare_child(&mut command);
+            .env("RCLONE_RC_PASS", &secret);
 
         let mut child = command.spawn()?;
         platform.bind_to_lifetime(&child)?;
@@ -310,6 +303,28 @@ impl Process {
             let _ = self.child.kill().await;
         }
     }
+}
+
+fn isolated_command(launch: &Launch, password: &str) -> Result<Command> {
+    let mut command = Command::new(&launch.binary);
+    command
+        .arg("--config")
+        .arg(&launch.config)
+        .args(["--ask-password=false", "--drive-use-trash=true"]);
+    // Settings from the user's own rclone setup must not leak into ours.
+    for (name, _) in env::vars_os() {
+        if name.to_string_lossy().starts_with("RCLONE_") {
+            command.env_remove(name);
+        }
+    }
+    command
+        .env("RCLONE_CONFIG_PASS", password)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    platform::current().prepare_child(&mut command);
+    Ok(command)
 }
 
 /// Reads startup output until rclone announces the port it picked.
@@ -354,7 +369,7 @@ async fn drain(
 }
 
 /// Drops whole lines that could carry a credential.
-fn redact(line: &str) -> &str {
+pub(crate) fn redact(line: &str) -> &str {
     const SENSITIVE: [&str; 6] = [
         "token",
         "secret",

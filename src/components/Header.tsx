@@ -1,14 +1,22 @@
 import type { Theme } from "../theme";
 import { Logo } from "./Logo";
 
+export type Section = "files" | "sync" | "drives";
+
+const SECTIONS: [Section, string][] = [
+  ["files", "Files"],
+  ["sync", "Sync pairs"],
+  ["drives", "Drives"],
+];
+
 interface Props {
   theme: Theme;
   onToggleTheme: () => void;
-  /** Storage summary that doubles as the way into the drive manager and back. */
-  drives: { label: string; open: boolean; onToggle: () => void } | null;
+  /** Hidden until there is an account to work with. */
+  nav: { summary: string; section: Section; onSection: (section: Section) => void } | null;
 }
 
-export function Header({ theme, onToggleTheme, drives }: Props) {
+export function Header({ theme, onToggleTheme, nav }: Props) {
   const next = theme === "dark" ? "Light" : "Dark";
   return (
     <header className="header">
@@ -16,10 +24,21 @@ export function Header({ theme, onToggleTheme, drives }: Props) {
         <Logo />
         <span>binbo</span>
       </div>
-      {drives && (
+      {nav && (
         <div className="summary">
-          <span className="muted">{drives.label}</span>
-          <button className="link" onClick={drives.onToggle}>{drives.open ? "Back to files" : "Manage drives"}</button>
+          <span className="muted">{nav.summary}</span>
+          <nav aria-label="Sections">
+            {SECTIONS.map(([section, label]) => (
+              <button
+                key={section}
+                className="link"
+                aria-current={nav.section === section ? "page" : undefined}
+                onClick={() => nav.onSection(section)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
         </div>
       )}
       <button onClick={onToggleTheme} aria-label={`Switch to ${next.toLowerCase()} mode`}>

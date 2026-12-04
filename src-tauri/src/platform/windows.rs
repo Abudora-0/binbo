@@ -1,13 +1,24 @@
-use std::{io, mem, ptr, sync::OnceLock};
+use std::{
+    env, io, mem,
+    os::windows::ffi::OsStrExt,
+    path::{Component, Path, PathBuf, Prefix},
+    ptr,
+    sync::OnceLock,
+};
 
 use keyring::Entry;
 use tokio::process::{Child, Command};
 use windows_sys::Win32::{
     Foundation::HANDLE,
+    Storage::FileSystem::GetDriveTypeW,
     System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+    },
+    UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
     },
 };
 
@@ -16,6 +27,7 @@ use crate::error::{Error, Result};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREDENTIAL_SERVICE: &str = "app.binbo.desktop";
+const DRIVE_FIXED: u32 = 3;
 
 pub struct Windows;
 
@@ -58,6 +70,95 @@ impl Platform for Windows {
             "" => "_".into(),
             trimmed => trimmed.into(),
         }
+    }
+
+    fn rclone_disk_name(&self, segment: &str) -> String {
+        let last = segment.chars().count().saturating_sub(1);
+        segment
+            .chars()
+            .enumerate()
+            .map(|(index, c)| match c {
+                '<' => '\u{ff1c}',
+                '>' => '\u{ff1e}',
+                '"' => '\u{ff02}',
+                ':' => '\u{ff1a}',
+                '?' => '\u{ff1f}',
+                '*' => '\u{ff0a}',
+                '|' => '\u{ff5c}',
+                '\\' => '\u{ff3c}',
+                ' ' if index == last => '\u{2420}',
+                '.' if index == last => '\u{ff0e}',
+                '\u{7f}' => '\u{2421}',
+                c if c < ' ' => char::from_u32(0x2400 + c as u32).unwrap_or(c),
+                c => c,
+            })
+            .collect()
+    }
+
+    fn recycle(&self, paths: &[PathBuf]) -> Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // The shell takes a list of full paths, each ending in a null, then one more.
+        let mut list: Vec<u16> = Vec::new();
+        for path in paths {
+            if !path.is_absolute() {
+                return Err(Error::Invalid(format!(
+                    "{} is not a full path.",
+                    path.display()
+                )));
+            }
+            list.extend(path.as_os_str().encode_wide());
+            list.push(0);
+        }
+        list.push(0);
+
+        // SAFETY: a zeroed struct is valid, and `list` outlives the call.
+        let (status, aborted) = unsafe {
+            let mut operation: SHFILEOPSTRUCTW = mem::zeroed();
+            operation.wFunc = FO_DELETE;
+            operation.pFrom = list.as_ptr();
+            operation.fFlags = (FOF_ALLOWUNDO
+                | FOF_NOCONFIRMATION
+                | FOF_NOERRORUI
+                | FOF_SILENT
+                | FOF_WANTNUKEWARNING) as u16;
+            let status = SHFileOperationW(&mut operation);
+            (status, operation.fAnyOperationsAborted != 0)
+        };
+        if status != 0 || aborted {
+            return Err(Error::Invalid(
+                "Windows could not move every file to the Recycle Bin.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn has_recycle_bin(&self, path: &Path) -> bool {
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return false;
+        };
+        let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+            return false;
+        };
+        let root: Vec<u16> = format!("{}:\\\0", char::from(letter))
+            .encode_utf16()
+            .collect();
+        // SAFETY: `root` is a null-terminated string.
+        unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+    }
+
+    fn system_folders(&self) -> Vec<PathBuf> {
+        [
+            "SystemRoot",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+        ]
+        .iter()
+        .filter_map(env::var_os)
+        .map(PathBuf::from)
+        .collect()
     }
 
     fn read_secret(&self, key: &str) -> Result<Option<String>> {
@@ -109,4 +210,19 @@ fn job() -> Result<usize> {
         handle
     };
     Ok(*JOB.get_or_init(|| handle as usize))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_rclone_names_to_the_names_on_disk() {
+        assert_eq!(
+            Windows.rclone_disk_name("a:b?*.txt "),
+            "a\u{ff1a}b\u{ff1f}\u{ff0a}.txt\u{2420}"
+        );
+        assert_eq!(Windows.rclone_disk_name("v1."), "v1\u{ff0e}");
+        assert_eq!(Windows.rclone_disk_name("plain name.txt"), "plain name.txt");
+    }
 }

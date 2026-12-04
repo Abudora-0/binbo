@@ -11,7 +11,8 @@ use crate::error::Result;
 const COLOR_SLOTS: i64 = 4;
 
 /// Applied in order. `user_version` records how many have run.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE accounts (
         id                 INTEGER PRIMARY KEY AUTOINCREMENT,
         display_name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -24,7 +25,37 @@ const MIGRATIONS: &[&str] = &["
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
     );
-"];
+    ",
+    "
+    CREATE TABLE folder_pairs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id  INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        local_path  TEXT NOT NULL,
+        remote_path TEXT NOT NULL,
+        mode        TEXT NOT NULL CHECK (mode IN ('one_way_up', 'one_way_down', 'two_way')),
+        skip_gdocs  INTEGER NOT NULL DEFAULT 1,
+        schedule    TEXT NOT NULL DEFAULT 'manual'
+                    CHECK (schedule IN ('manual', 'hourly', 'daily')),
+        enabled     INTEGER NOT NULL DEFAULT 1,
+        reviewed_at TEXT,
+        last_run_at TEXT,
+        last_status TEXT
+    );
+    CREATE TABLE sync_jobs (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        pair_id       INTEGER NOT NULL REFERENCES folder_pairs (id) ON DELETE CASCADE,
+        started_at    TEXT NOT NULL,
+        finished_at   TEXT,
+        status        TEXT NOT NULL,
+        files_added   INTEGER NOT NULL DEFAULT 0,
+        files_updated INTEGER NOT NULL DEFAULT 0,
+        files_trashed INTEGER NOT NULL DEFAULT 0,
+        bytes         INTEGER NOT NULL DEFAULT 0,
+        error_summary TEXT
+    );
+    CREATE INDEX sync_jobs_by_pair ON sync_jobs (pair_id, id);
+    ",
+];
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +98,7 @@ impl Db {
         Ok(Self(Mutex::new(connection)))
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

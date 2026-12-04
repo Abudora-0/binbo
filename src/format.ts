@@ -29,4 +29,15 @@ export function formatChanged(iso: string, now = new Date()): string {
   return date.getFullYear() === now.getFullYear() ? dayMonth.format(date) : monthYear.format(date);
 }
 
-export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** "Today, 14:32" and the like, for run history. */
+export function formatWhen(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : dayMonth.format(date);
+  return `${day}, ${clock.format(date)}`;
+}
+
+export const plural =(count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;

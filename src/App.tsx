@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { googleClient, listAccounts, type Account, type GoogleClient } from "./api/rclone";
 import { DriveTabs } from "./components/DriveTabs";
 import { EngineNotice } from "./components/EngineNotice";
-import { Header } from "./components/Header";
+import { Header, type Section } from "./components/Header";
 import { Browser } from "./screens/browser/Browser";
 import { DrivesScreen } from "./screens/DrivesScreen";
+import { SyncScreen } from "./screens/sync/SyncScreen";
 import { useTheme } from "./theme";
 import { useEngine } from "./useEngine";
+import { usePairs } from "./usePairs";
 import { totalText, useStorage } from "./useStorage";
 import { useTransfers } from "./useTransfers";
 
@@ -18,7 +20,8 @@ export function App() {
   const [client, setClient] = useState<GoogleClient | null>(null);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
-  const [managing, setManaging] = useState(false);
+  const [section, setSection] = useState<Section>("files");
+  const [syncVisit, setSyncVisit] = useState(0);
   const [paths, setPaths] = useState<Record<number, string>>({});
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +37,7 @@ export function App() {
   const transfers = useTransfers((transfer) => {
     if (transfer.direction === "upload") changed(transfer.accountId);
   });
+  const sync = usePairs(changed);
 
   const loadClient = useCallback(
     () => googleClient().then(setClient, (reason) => setError(String(reason))),
@@ -50,11 +54,16 @@ export function App() {
   }, [loadClient, loadAccounts]);
 
   const active = accounts?.find((account) => account.id === activeId) ?? accounts?.[0];
-  const showDrives = managing || !active;
+  const shown: Section = active ? section : "drives";
 
   const openDrive = (id: number) => {
     setActiveId(id);
-    setManaging(false);
+    setSection("files");
+  };
+  const openSection = (next: Section) => {
+    setSection(next);
+    // "Sync pairs" in the header leads back to the list, even from a form or review.
+    if (next === "sync") setSyncVisit((n) => n + 1);
   };
 
   return (
@@ -62,24 +71,36 @@ export function App() {
       <Header
         theme={theme}
         onToggleTheme={toggle}
-        drives={active && accounts ? { label: totalText(accounts, storage), open: managing, onToggle: () => setManaging(!managing) } : null}
+        nav={active && accounts ? { summary: totalText(accounts, storage), section: shown, onSection: openSection } : null}
       />
       <EngineNotice status={engine} />
       {error && <p className="error" role="alert">{error}</p>}
 
-      {accounts && client && showDrives && (
+      {accounts && client && shown === "drives" && (
         <DrivesScreen
           accounts={accounts}
           storage={storage}
           client={client}
           ready={ready}
           onClientSaved={loadClient}
-          onAccountsChanged={loadAccounts}
+          onAccountsChanged={() => Promise.all([loadAccounts(), sync.reload()])}
           onOpen={openDrive}
         />
       )}
 
-      {accounts && active && !showDrives && (
+      {accounts && active && shown === "sync" && (
+        <SyncScreen
+          key={syncVisit}
+          accounts={accounts}
+          storage={storage}
+          pairs={sync.pairs}
+          loadError={sync.error}
+          ready={ready}
+          onPairsChanged={sync.reload}
+        />
+      )}
+
+      {accounts && active && shown === "files" && (
         <div className="workspace">
           <DriveTabs accounts={accounts} activeId={active.id} storage={storage} onPick={setActiveId} />
           {ready ? (
@@ -90,6 +111,7 @@ export function App() {
               path={paths[active.id] ?? ""}
               revision={revision}
               transfers={transfers}
+              pairs={sync.pairs?.filter((pair) => pair.accountId === active.id) ?? []}
               onNavigate={(path) => setPaths((current) => ({ ...current, [active.id]: path }))}
               onChanged={() => changed(active.id)}
             />

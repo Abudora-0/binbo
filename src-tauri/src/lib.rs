@@ -7,8 +7,9 @@ mod google;
 mod platform;
 mod random;
 pub mod rclone;
+pub mod sync;
 
-use std::{error::Error, fs};
+use std::{error::Error, fs, sync::Arc};
 
 use tauri::{async_runtime, AppHandle, Emitter, Manager, RunEvent};
 
@@ -19,6 +20,7 @@ use crate::{
         config,
         engine::{Engine, Launch},
     },
+    sync::Service,
 };
 
 const ENGINE_EVENT: &str = "engine://status";
@@ -57,6 +59,14 @@ pub fn run() {
             commands::transfer_progress,
             commands::cancel_transfer,
             commands::open_in_browser,
+            commands::list_pairs,
+            commands::save_pair,
+            commands::remove_pair,
+            commands::plan_sync,
+            commands::cancel_plan,
+            commands::start_sync,
+            commands::cancel_sync,
+            commands::pair_history,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Binbo");
@@ -73,7 +83,7 @@ pub fn run() {
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_local_data_dir()?;
     fs::create_dir_all(&data)?;
-    let db = Db::open(&data.join("binbo.db"))?;
+    let db = Arc::new(Db::open(&data.join("binbo.db"))?);
 
     // The sidecar is installed next to our own executable.
     let binary = std::env::current_exe()?.with_file_name(platform::current().rclone_file_name());
@@ -87,7 +97,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
 
     async_runtime::spawn(supervisor);
     forward_status(app.handle().clone(), &engine);
-    app.manage(App::new(db, engine));
+    let sync = Service::new(db.clone(), engine.clone(), data)?;
+    app.manage(App::new(db, engine, sync));
     Ok(())
 }
 

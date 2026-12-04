@@ -19,19 +19,22 @@ use crate::{
         client::{Client, Entry},
         engine::{Engine, Status},
     },
+    sync::{Job, Pair, PairView, PlanView, Service, Settings},
 };
 
 pub struct App {
-    pub db: Db,
+    pub db: Arc<Db>,
     pub engine: Engine,
+    sync: Service,
     sign_in: Mutex<Option<Arc<Notify>>>,
 }
 
 impl App {
-    pub fn new(db: Db, engine: Engine) -> Self {
+    pub fn new(db: Arc<Db>, engine: Engine, sync: Service) -> Self {
         Self {
             db,
             engine,
+            sync,
             sign_in: Mutex::new(None),
         }
     }
@@ -135,6 +138,11 @@ pub fn rename_account(app: State<'_, App>, account_id: i64, name: String) -> Res
 
 #[tauri::command]
 pub async fn remove_account(app: State<'_, App>, account_id: i64) -> Result<()> {
+    if app.sync.account_busy(account_id)? {
+        return Err(Error::Invalid(
+            "A pair on this drive is syncing. Cancel it first.".into(),
+        ));
+    }
     let client = app.engine.client()?;
     accounts::remove(&app.db, &client, account_id).await
 }
@@ -220,6 +228,55 @@ pub async fn transfer_progress(app: State<'_, App>, job: u64) -> Result<Progress
 #[tauri::command]
 pub async fn cancel_transfer(app: State<'_, App>, job: u64) -> Result<()> {
     app.engine.client()?.stop_job(job).await
+}
+
+#[tauri::command]
+pub fn list_pairs(app: State<'_, App>) -> Result<Vec<PairView>> {
+    app.sync.pairs()
+}
+
+#[tauri::command]
+pub fn save_pair(app: State<'_, App>, pair_id: Option<i64>, settings: Settings) -> Result<Pair> {
+    app.sync.save(pair_id, &settings)
+}
+
+#[tauri::command]
+pub fn remove_pair(app: State<'_, App>, pair_id: i64) -> Result<()> {
+    app.sync.remove(pair_id)
+}
+
+#[tauri::command]
+pub async fn plan_sync(
+    app: State<'_, App>,
+    pair_id: Option<i64>,
+    settings: Settings,
+) -> Result<PlanView> {
+    app.sync.plan(pair_id, &settings).await
+}
+
+#[tauri::command]
+pub fn cancel_plan(app: State<'_, App>) {
+    app.sync.cancel_plan();
+}
+
+#[tauri::command]
+pub async fn start_sync(
+    app: State<'_, App>,
+    plan_id: u64,
+    acknowledged: bool,
+    phrase: String,
+) -> Result<Pair> {
+    app.sync.start(plan_id, acknowledged, &phrase).await
+}
+
+#[tauri::command]
+pub fn cancel_sync(app: State<'_, App>, pair_id: i64) {
+    app.sync.cancel(pair_id);
+}
+
+#[tauri::command]
+pub fn pair_history(app: State<'_, App>, pair_id: i64) -> Result<Vec<Job>> {
+    app.sync.history(pair_id)
 }
 
 #[tauri::command]

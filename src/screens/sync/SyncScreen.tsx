@@ -1,0 +1,231 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  cancelPlan,
+  planSync,
+  removePair,
+  savePair,
+  startSync,
+  type Account,
+  type Pair,
+  type PairSettings,
+  type Plan,
+} from "../../api/rclone";
+import { Dialog } from "../../components/Dialog";
+import type { StorageMap } from "../../useStorage";
+import { remoteLabel } from "./labels";
+import { PairCard } from "./PairCard";
+import { PairForm } from "./PairForm";
+import { Review } from "./Review";
+
+interface Props {
+  accounts: Account[];
+  storage: StorageMap;
+  pairs: Pair[] | null;
+  loadError: string | null;
+  ready: boolean;
+  onPairsChanged: () => Promise<unknown>;
+}
+
+interface Draft {
+  pairId: number | null;
+  settings: PairSettings;
+}
+
+type View =
+  | { name: "list" }
+  | { name: "form"; draft: Draft }
+  | { name: "checking"; draft: Draft }
+  | { name: "review"; draft: Draft; plan: Plan };
+
+export function SyncScreen({ accounts, storage, pairs, loadError, ready, onPairsChanged }: Props) {
+  const [view, setView] = useState<View>({ name: "list" });
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [removing, setRemoving] = useState<Pair | null>(null);
+  /** Lets a dry run that finishes late be ignored. */
+  const request = useRef(0);
+
+  useEffect(
+    () => () => {
+      request.current++;
+      void cancelPlan();
+    },
+    [],
+  );
+
+  const go = (next: View) => {
+    setError(null);
+    setView(next);
+  };
+
+  const draftOf = (pair: Pair): Draft => ({
+    pairId: pair.id,
+    settings: {
+      accountId: pair.accountId,
+      localPath: pair.localPath,
+      remotePath: pair.remotePath,
+      mode: pair.mode,
+      skipGdocs: pair.skipGdocs,
+      schedule: pair.schedule,
+    },
+  });
+
+  const blank: Draft = {
+    pairId: null,
+    settings: {
+      accountId: accounts[0]!.id,
+      localPath: "",
+      remotePath: "",
+      mode: "one_way_up",
+      skipGdocs: true,
+      schedule: "manual",
+    },
+  };
+
+  async function start(planId: number, acknowledged: boolean, phrase: string) {
+    await startSync(planId, acknowledged, phrase);
+    await onPairsChanged();
+    go({ name: "list" });
+  }
+
+  /** `direct` skips the review when a reviewed pair has nothing to remove. */
+  async function preview(draft: Draft, direct: boolean, fallback: View) {
+    const mine = ++request.current;
+    go({ name: "checking", draft });
+    try {
+      const plan = await planSync(draft.pairId, draft.settings);
+      if (mine !== request.current) return;
+      if (direct && !plan.firstReview && plan.confirm === "nothing") {
+        await start(plan.id, false, "");
+      } else {
+        go({ name: "review", draft, plan });
+      }
+    } catch (reason) {
+      if (mine !== request.current) return;
+      setView(fallback);
+      setError(String(reason));
+    }
+  }
+
+  function stopChecking() {
+    request.current++;
+    void cancelPlan();
+    go({ name: "list" });
+  }
+
+  async function save(draft: Draft) {
+    try {
+      await savePair(draft.pairId, draft.settings);
+      await onPairsChanged();
+      go({ name: "list" });
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+
+  const accountOf = (id: number) => accounts.find((account) => account.id === id)!;
+
+  if (view.name === "form") {
+    const { draft } = view;
+    const withSettings = (settings: PairSettings): Draft => ({ ...draft, settings });
+    return (
+      <PairForm
+        title={draft.pairId === null ? "New folder pair" : "Edit folder pair"}
+        accounts={accounts}
+        storage={storage}
+        initial={draft.settings}
+        ready={ready}
+        error={error}
+        onPreview={(settings) => void preview(withSettings(settings), false, { name: "form", draft: withSettings(settings) })}
+        onSave={(settings) => void save(withSettings(settings))}
+        onBack={() => go({ name: "list" })}
+      />
+    );
+  }
+
+  if (view.name === "checking") {
+    return (
+      <section className="panel checking">
+        <h1>Checking both folders</h1>
+        <div className="accent-bar" />
+        <p className="muted" role="status">
+          This is a dry run of {view.draft.settings.localPath}. Nothing is being changed.
+        </p>
+        <div className="toolbar">
+          <button onClick={stopChecking}>Cancel</button>
+        </div>
+      </section>
+    );
+  }
+
+  if (view.name === "review") {
+    const { draft, plan } = view;
+    return (
+      <Review
+        key={plan.id}
+        account={accountOf(draft.settings.accountId)}
+        settings={draft.settings}
+        plan={plan}
+        error={error}
+        starting={starting}
+        onStart={async (acknowledged, phrase) => {
+          setStarting(true);
+          try {
+            await start(plan.id, acknowledged, phrase);
+          } catch (reason) {
+            setError(String(reason));
+          }
+          setStarting(false);
+        }}
+        onEdit={() => go({ name: "form", draft })}
+        onCancel={() => go({ name: "list" })}
+      />
+    );
+  }
+
+  return (
+    <section className="panel">
+      <div className="split">
+        <h1>Sync pairs</h1>
+        <button className="primary" onClick={() => go({ name: "form", draft: blank })}>New pair</button>
+      </div>
+      <div className="accent-bar" />
+      {(error ?? loadError) && <p className="error" role="alert">{error ?? loadError}</p>}
+      {pairs?.length === 0 && (
+        <p className="muted">A pair keeps one folder on this PC in step with one folder in a drive.</p>
+      )}
+      <ul className="pairs">
+        {pairs?.map((pair) => (
+          <PairCard
+            key={pair.id}
+            pair={pair}
+            account={accountOf(pair.accountId)}
+            ready={ready}
+            onSync={() => void preview(draftOf(pair), true, { name: "list" })}
+            onPreview={() => void preview(draftOf(pair), false, { name: "list" })}
+            onEdit={() => go({ name: "form", draft: draftOf(pair) })}
+            onRemove={() => setRemoving(pair)}
+          />
+        ))}
+      </ul>
+      {removing && (
+        <Dialog
+          title="Remove this pair?"
+          submitLabel="Remove pair"
+          tone="trash"
+          onSubmit={async () => {
+            await removePair(removing.id);
+            await onPairsChanged();
+          }}
+          onClose={() => setRemoving(null)}
+        >
+          <p>
+            Binbo stops keeping <strong>{removing.localPath}</strong> in step with{" "}
+            <strong>{remoteLabel(removing.remotePath)}</strong>.
+          </p>
+          <p className="muted">No files are changed on either side. The pair's history is forgotten.</p>
+        </Dialog>
+      )}
+    </section>
+  );
+}

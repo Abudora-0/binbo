@@ -17,7 +17,10 @@ use crate::{
 const MAX_NAME_LENGTH: usize = 255;
 
 /// The rclone filesystems used to reach one drive.
+#[derive(Clone)]
 pub struct Root {
+    /// The rclone remote, absent for a local folder standing in for a drive.
+    remote: Option<String>,
     fs: String,
     /// Used for every removal, so nothing is ever deleted permanently.
     trash_fs: String,
@@ -28,6 +31,7 @@ pub struct Root {
 impl Root {
     pub fn google(remote: &str) -> Self {
         Self {
+            remote: Some(remote.to_owned()),
             fs: format!("{remote}:"),
             trash_fs: format!("{remote},use_trash=true:"),
             download_fs: format!("{remote},skip_gdocs=true:"),
@@ -38,10 +42,30 @@ impl Root {
     pub fn local(folder: &Path) -> Self {
         let fs = folder.display().to_string();
         Self {
+            remote: None,
             trash_fs: fs.clone(),
             download_fs: fs.clone(),
             fs,
         }
+    }
+
+    /// One folder of the drive as the source or destination of a sync. Removals go
+    /// to the trash, and hitting Google's daily upload limit stops the run.
+    pub fn sync_fs(&self, path: &str, skip_gdocs: bool) -> String {
+        let Some(remote) = &self.remote else {
+            return join_fs(&self.fs, path);
+        };
+        let skip = if skip_gdocs { ",skip_gdocs=true" } else { "" };
+        format!("{remote},use_trash=true,stop_on_upload_limit=true{skip}:{path}")
+    }
+
+    /// The whole drive, Google-native files included.
+    pub fn fs(&self) -> &str {
+        &self.fs
+    }
+
+    pub fn is_google(&self) -> bool {
+        self.remote.is_some()
     }
 }
 
@@ -421,6 +445,15 @@ mod tests {
 
     #[test]
     fn google_removals_always_ask_for_the_trash() {
-        assert_eq!(Root::google("gd_1").trash_fs, "gd_1,use_trash=true:");
+        let root = Root::google("gd_1");
+        assert_eq!(root.trash_fs, "gd_1,use_trash=true:");
+        assert_eq!(
+            root.sync_fs("Thesis", true),
+            "gd_1,use_trash=true,stop_on_upload_limit=true,skip_gdocs=true:Thesis"
+        );
+        assert_eq!(
+            root.sync_fs("", false),
+            "gd_1,use_trash=true,stop_on_upload_limit=true:"
+        );
     }
 }

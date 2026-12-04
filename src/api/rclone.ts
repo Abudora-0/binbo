@@ -120,3 +120,96 @@ export const transferProgress = (job: number) => invoke<Progress>("transfer_prog
 export const cancelTransfer = (job: number) => invoke<void>("cancel_transfer", { job });
 
 export const openInBrowser = (fileId: string) => invoke<void>("open_in_browser", { fileId });
+
+export type Mode = "one_way_up" | "one_way_down";
+export type Schedule = "manual" | "hourly" | "daily";
+export type Outcome = "running" | "ok" | "failed" | "cancelled" | "interrupted" | "review";
+
+export interface PairSettings {
+  accountId: number;
+  localPath: string;
+  /** Without slashes at either end. */
+  remotePath: string;
+  mode: Mode;
+  skipGdocs: boolean;
+  schedule: Schedule;
+}
+
+export interface SyncProgress {
+  phase: "checking" | "copying" | "removing";
+  bytes: number;
+  totalBytes: number;
+  files: number;
+  totalFiles: number;
+}
+
+export interface Pair extends PairSettings {
+  id: number;
+  enabled: boolean;
+  reviewedAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: Outcome | null;
+  /** Present while the pair is syncing. */
+  progress?: SyncProgress | null;
+}
+
+export type Action = "add" | "update" | "trash";
+
+export interface Totals {
+  files: number;
+  bytes: number;
+}
+
+export interface Change {
+  path: string;
+  action: Action;
+  size: number;
+}
+
+export interface Plan {
+  id: number;
+  firstReview: boolean;
+  add: Totals;
+  update: Totals;
+  trash: Totals;
+  destinationFiles: number;
+  googleSkipped: number;
+  sharedNames: number;
+  limitPercent: number;
+  /** What must be done before the plan may run. */
+  confirm: "nothing" | "acknowledge" | "phrase";
+  /** A capped list. The totals cover everything. */
+  changes: Change[];
+}
+
+export interface SyncJob {
+  id: number;
+  startedAt: string;
+  finishedAt: string | null;
+  status: Outcome;
+  filesAdded: number;
+  filesUpdated: number;
+  filesTrashed: number;
+  bytes: number;
+  errorSummary: string | null;
+}
+
+export const listPairs = () => invoke<Pair[]>("list_pairs");
+
+export const savePair = (pairId: number | null, settings: PairSettings) =>
+  invoke<Pair>("save_pair", { pairId, settings });
+
+export const removePair = (pairId: number) => invoke<void>("remove_pair", { pairId });
+
+/** A dry run. Nothing changes until its plan is started. */
+export const planSync = (pairId: number | null, settings: PairSettings) =>
+  invoke<Plan>("plan_sync", { pairId, settings });
+
+export const cancelPlan = () => invoke<void>("cancel_plan");
+
+export const startSync = (planId: number, acknowledged: boolean, phrase: string) =>
+  invoke<Pair>("start_sync", { planId, acknowledged, phrase });
+
+export const cancelSync = (pairId: number) => invoke<void>("cancel_sync", { pairId });
+
+export const pairHistory = (pairId: number) => invoke<SyncJob[]>("pair_history", { pairId });

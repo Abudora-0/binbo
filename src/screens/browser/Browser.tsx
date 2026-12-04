@@ -11,6 +11,7 @@ import {
   type Account,
   type Entry,
   type Item,
+  type Pair,
 } from "../../api/rclone";
 import { Dialog, NameDialog } from "../../components/Dialog";
 import { driveStyle } from "../../components/driveStyle";
@@ -30,13 +31,15 @@ interface Props {
   /** Changes when something outside this screen altered the drive. */
   revision: number;
   transfers: Transfers;
+  /** The folder pairs on this drive. */
+  pairs: Pair[];
   onNavigate: (path: string) => void;
   onChanged: () => void;
 }
 
 type Open = { dialog: "new-folder" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
 
-export function Browser({ account, path, revision, transfers, onNavigate, onChanged }: Props) {
+export function Browser({ account, path, revision, transfers, pairs, onNavigate, onChanged }: Props) {
   const { entries, error, loading } = useFolder(account.id, path, revision);
   const countOf = useFolderCounts(account.id, path, entries);
   const rows = useMemo(
@@ -54,6 +57,10 @@ export function Browser({ account, path, revision, transfers, onNavigate, onChan
   const segments = path.split("/").filter(Boolean);
   const title = segments.at(-1) ?? account.displayName;
   const itemOf = (entry: Entry): Item => ({ parent: path, name: entry.name, isDir: entry.isDir });
+  const pairOf = (entry: Entry) => {
+    const itemPath = joinPath(path, entry.name);
+    return pairs.find(({ remotePath }) => !remotePath || itemPath === remotePath || itemPath.startsWith(`${remotePath}/`));
+  };
 
   const openFolder = (entry: Entry) => entry.isDir && onNavigate(joinPath(path, entry.name));
 
@@ -167,6 +174,7 @@ export function Browser({ account, path, revision, transfers, onNavigate, onChan
         entry={selected}
         location={[account.displayName, ...segments].join(" / ")}
         count={selected ? countOf(selected.name) : undefined}
+        syncedWith={selected ? pairOf(selected)?.localPath : undefined}
         onAction={act}
       />
 

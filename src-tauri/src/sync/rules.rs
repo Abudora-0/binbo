@@ -1,0 +1,220 @@
+//! Which folder pairs are safe to save.
+
+use std::path::{Component, Path, PathBuf};
+
+use super::{Mode, Pair, Settings};
+use crate::{
+    error::{Error, Result},
+    platform,
+};
+
+/// Returns the settings with tidied paths, or why they cannot be used.
+/// `id` is the pair being edited, and `private` is Binbo's own data folder.
+pub fn check(
+    settings: &Settings,
+    id: Option<i64>,
+    others: &[Pair],
+    private: &Path,
+) -> Result<Settings> {
+    let local = local_folder(&settings.local_path)?;
+    let remote = remote_folder(&settings.remote_path)?;
+    let shown = local.display();
+
+    if local.exists() && !local.is_dir() {
+        return refuse(format!("{shown} is not a folder."));
+    }
+    if overlaps(&local, private) {
+        return refuse(format!("{shown} holds Binbo's own data."));
+    }
+    match settings.mode {
+        Mode::OneWayUp => {
+            if !local.is_dir() {
+                return refuse(format!(
+                    "Binbo cannot find {shown}. If it is on a drive that is not connected, \
+                     connect it first."
+                ));
+            }
+            if remote.is_empty() {
+                return refuse(
+                    "Choose a folder inside the drive. Sending to the whole drive would move \
+                     everything else there to the trash.",
+                );
+            }
+        }
+        Mode::OneWayDown => {
+            let platform = platform::current();
+            if !platform.has_recycle_bin(&local) {
+                return refuse(
+                    "A down sync needs a folder on an internal drive, so that removed files \
+                     can go to the Recycle Bin.",
+                );
+            }
+            if platform
+                .system_folders()
+                .iter()
+                .any(|folder| overlaps(&local, folder))
+            {
+                return refuse(format!("{shown} belongs to Windows or installed programs."));
+            }
+        }
+    }
+
+    for other in others.iter().filter(|other| Some(other.id) != id) {
+        let theirs = &other.settings;
+        let writes = |mode| settings.mode == mode || theirs.mode == mode;
+        if writes(Mode::OneWayDown) && overlaps(&local, Path::new(&theirs.local_path)) {
+            return refuse(format!(
+                "{shown} overlaps the pair for {}, and one of them changes files there.",
+                theirs.local_path
+            ));
+        }
+        if writes(Mode::OneWayUp)
+            && settings.account_id == theirs.account_id
+            && remote_overlaps(&remote, &theirs.remote_path)
+        {
+            return refuse(format!(
+                "/{remote} overlaps the pair for /{}, and one of them changes files there.",
+                theirs.remote_path
+            ));
+        }
+    }
+
+    Ok(Settings {
+        local_path: local.display().to_string(),
+        remote_path: remote,
+        ..settings.clone()
+    })
+}
+
+fn refuse<T>(reason: impl Into<String>) -> Result<T> {
+    Err(Error::Invalid(reason.into()))
+}
+
+fn local_folder(path: &str) -> Result<PathBuf> {
+    let path = Path::new(path.trim());
+    let relative = path
+        .components()
+        .any(|part| matches!(part, Component::ParentDir | Component::CurDir));
+    if !path.is_absolute() || relative {
+        return refuse("Choose a folder on this PC.");
+    }
+    if !path
+        .components()
+        .any(|part| matches!(part, Component::Normal(_)))
+    {
+        return refuse("Choose a folder, not a whole drive.");
+    }
+    Ok(path.components().collect())
+}
+
+fn remote_folder(path: &str) -> Result<String> {
+    let path = path.trim().trim_matches('/');
+    if !path.is_empty() && path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        return refuse("That Drive folder path is not valid.");
+    }
+    Ok(path.to_owned())
+}
+
+/// Whether one folder is, or is inside, the other. Windows ignores letter case.
+fn overlaps(a: &Path, b: &Path) -> bool {
+    let parts = |path: &Path| -> Vec<String> {
+        path.components()
+            .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let (a, b) = (parts(a), parts(b));
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
+fn remote_overlaps(a: &str, b: &str) -> bool {
+    let inside = |path: &str, folder: &str| {
+        folder.is_empty()
+            || path
+                .strip_prefix(folder)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    inside(a, b) || inside(b, a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sync::Schedule;
+
+    fn settings(local: &Path, remote: &str, mode: Mode) -> Settings {
+        Settings {
+            account_id: 1,
+            local_path: local.display().to_string(),
+            remote_path: remote.into(),
+            mode,
+            skip_gdocs: true,
+            schedule: Schedule::Manual,
+        }
+    }
+
+    fn pair(id: i64, settings: Settings) -> Pair {
+        Pair {
+            id,
+            settings,
+            enabled: true,
+            reviewed_at: None,
+            last_run_at: None,
+            last_status: None,
+        }
+    }
+
+    fn private() -> &'static Path {
+        Path::new(r"C:\Users\someone\AppData\Local\app.binbo.desktop")
+    }
+
+    #[test]
+    fn tidies_paths() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut wanted = settings(folder.path(), " /Thesis/ ", Mode::OneWayUp);
+        wanted.local_path.push('\\');
+        let tidy = check(&wanted, None, &[], private()).unwrap();
+        assert_eq!(tidy.local_path, folder.path().display().to_string());
+        assert_eq!(tidy.remote_path, "Thesis");
+    }
+
+    #[test]
+    fn refuses_paths_that_could_destroy_things() {
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("gone");
+        let cases = [
+            settings(Path::new(r"C:\"), "Thesis", Mode::OneWayDown),
+            settings(Path::new("Documents"), "Thesis", Mode::OneWayUp),
+            settings(&folder.path().join(".."), "Thesis", Mode::OneWayUp),
+            settings(&missing, "Thesis", Mode::OneWayUp),
+            settings(folder.path(), "", Mode::OneWayUp),
+            settings(folder.path(), "a/../b", Mode::OneWayUp),
+            settings(private(), "Thesis", Mode::OneWayDown),
+            settings(Path::new(r"C:\Windows\Temp"), "Thesis", Mode::OneWayDown),
+        ];
+        for case in cases {
+            assert!(check(&case, None, &[], private()).is_err(), "{case:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_pairs_that_would_fight_over_a_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let inner = folder.path().join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        let existing = [pair(1, settings(folder.path(), "Backup", Mode::OneWayUp))];
+        let try_new = |new| check(&new, None, &existing, private());
+
+        // Two uploads may read the same folder, but not write the same one.
+        assert!(try_new(settings(&inner, "Other", Mode::OneWayUp)).is_ok());
+        assert!(try_new(settings(&inner, "Backup/sub", Mode::OneWayUp)).is_err());
+        assert!(try_new(settings(&inner, "Other", Mode::OneWayDown)).is_err());
+        // Editing a pair does not clash with itself.
+        assert!(check(&existing[0].settings, Some(1), &existing, private()).is_ok());
+    }
+
+    #[test]
+    fn compares_local_folders_ignoring_case() {
+        assert!(overlaps(Path::new(r"D:\Work\a"), Path::new(r"d:\work")));
+        assert!(!overlaps(Path::new(r"D:\Workshop"), Path::new(r"D:\Work")));
+    }
+}

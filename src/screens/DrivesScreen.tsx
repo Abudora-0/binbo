@@ -91,7 +91,7 @@ export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, 
           }}
           onClose={() => setRemoving(null)}
         >
-          <p>Binbo forgets this account on this PC. Nothing in Drive is changed or deleted.</p>
+          <p>Binbo forgets this account and its sync pairs on this PC. Nothing in Drive is changed or deleted.</p>
           <p className="muted">
             To withdraw access completely, also remove Binbo at <span className="path">myaccount.google.com/permissions</span>
           </p>

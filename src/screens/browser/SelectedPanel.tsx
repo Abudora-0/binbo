@@ -9,10 +9,12 @@ interface Props {
   entry: Entry | null;
   location: string;
   count: number | undefined;
+  /** The local folder of the pair holding this item. */
+  syncedWith: string | undefined;
   onAction: (action: Action) => void;
 }
 
-export function SelectedPanel({ entry, location, count, onAction }: Props) {
+export function SelectedPanel({ entry, location, count, syncedWith, onAction }: Props) {
   return (
     <aside className="selected">
       <div className="selected-card">
@@ -25,7 +27,10 @@ export function SelectedPanel({ entry, location, count, onAction }: Props) {
               <div><dt>Size:</dt><dd>{sizeText(entry, count)}</dd></div>
               <div><dt>Changed:</dt><dd>{formatChanged(entry.modTime)}</dd></div>
               <div><dt>Where:</dt><dd>{location}</dd></div>
-              <div><dt>Sync:</dt><dd>{isNative(entry) ? "Google-native · skipped by sync" : "Not in a synced pair"}</dd></div>
+              <div>
+                <dt>Sync:</dt>
+                <dd>{isNative(entry) ? "Google-native · skipped by sync" : syncedWith ? `Synced with ${syncedWith}` : "Not in a synced pair"}</dd>
+              </div>
             </dl>
           </>
         ) : (
