@@ -11,7 +11,7 @@ mod store;
 
 use serde::{Deserialize, Serialize};
 
-pub use service::{PairView, PlanView, Service};
+pub use service::{Event, PairView, PlanView, Service};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

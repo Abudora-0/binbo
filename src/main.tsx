@@ -6,12 +6,17 @@ import "@fontsource/young-serif/400.css";
 import "./styles/tokens.css";
 import "./styles/app.css";
 
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { TrayMenu } from "./screens/tray/TrayMenu";
+
+// Both windows load this page; the label says which one this is.
+const Root = getCurrentWindow().label === "tray" ? TrayMenu : App;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 );

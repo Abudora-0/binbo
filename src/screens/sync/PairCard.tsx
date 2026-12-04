@@ -4,26 +4,41 @@ import { driveStyle } from "../../components/driveStyle";
 import { FolderIcon } from "../../components/FolderIcon";
 import { PathText } from "../../components/PathText";
 import { formatWhen } from "../../format";
-import { jobText, lastRunText, MODE_ARROWS, MODE_LABELS, OUTCOMES, progressText, remoteLabel } from "./labels";
+import {
+  jobText,
+  lastRunText,
+  MODE_ARROWS,
+  MODE_LABELS,
+  OUTCOMES,
+  percentDone,
+  progressText,
+  remoteLabel,
+} from "./labels";
 
 interface Props {
   pair: Pair;
   account: Account;
   ready: boolean;
+  paused: boolean;
   onSync: () => void;
   onPreview: () => void;
   onEdit: () => void;
   onRemove: () => void;
 }
 
-export function PairCard({ pair, account, ready, onSync, onPreview, onEdit, onRemove }: Props) {
+export function PairCard({ pair, account, ready, paused, onSync, onPreview, onEdit, onRemove }: Props) {
   const status = pair.progress ? "running" : pair.lastStatus;
   const troubled = status === "failed" || status === "review" || status === "interrupted";
   const [toggled, setToggled] = useState<boolean | null>(null);
   const showHistory = toggled ?? troubled;
-  const outcome = status ? OUTCOMES[status] : { label: "Not synced yet", tone: "plain" as const };
   const { progress } = pair;
-  const done = progress?.totalBytes ? (progress.bytes / progress.totalBytes) * 100 : 0;
+  const outcome =
+    progress?.phase === "paused"
+      ? { label: "Paused", tone: "plain" as const }
+      : status
+        ? OUTCOMES[status]
+        : { label: "Not synced yet", tone: "plain" as const };
+  const done = (progress && percentDone(progress)) ?? 0;
 
   return (
     <li className="pair-card" style={driveStyle(account.colorSlot)}>
@@ -57,7 +72,7 @@ export function PairCard({ pair, account, ready, onSync, onPreview, onEdit, onRe
             <button onClick={() => void cancelSync(pair.id)}>Cancel sync</button>
           ) : (
             <>
-              <button className="primary" onClick={onSync} disabled={!ready}>Sync now</button>
+              <button className="primary" onClick={onSync} disabled={!ready || paused}>Sync now</button>
               <button onClick={onPreview} disabled={!ready}>Preview</button>
               <button onClick={onEdit}>Edit</button>
               <button onClick={onRemove}>Remove</button>
@@ -71,7 +86,7 @@ export function PairCard({ pair, account, ready, onSync, onPreview, onEdit, onRe
 
       {progress && (
         <span className="meter">
-          <span style={{ width: `${Math.min(done, 100)}%` }} />
+          <span style={{ width: `${done}%` }} />
         </span>
       )}
       {showHistory && <History pair={pair} />}

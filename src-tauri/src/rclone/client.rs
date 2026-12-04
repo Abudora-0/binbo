@@ -113,6 +113,17 @@ impl Client {
         Ok(())
     }
 
+    /// Caps uploads for the whole engine, in MB per second. 0 lifts the cap.
+    pub async fn limit_uploads(&self, megabytes: u64) -> Result<()> {
+        let rate = match megabytes {
+            0 => "off".to_owned(),
+            limit => format!("{limit}M:off"),
+        };
+        self.call::<Value>("core/bwlimit", json!({ "rate": rate }))
+            .await?;
+        Ok(())
+    }
+
     pub async fn delete_remote(&self, name: &str) -> Result<()> {
         self.call::<Value>("config/delete", json!({ "name": name }))
             .await?;

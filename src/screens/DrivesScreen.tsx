@@ -65,7 +65,8 @@ export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, 
         />
       </section>
 
-      <GoogleConnection client={client} onSaved={onClientSaved} />
+      {/* Needed before the first sign-in. Afterwards it lives in Settings. */}
+      {!(client.clientId && client.hasSecret) && <GoogleConnection client={client} onSaved={onClientSaved} />}
 
       {renaming && (
         <NameDialog

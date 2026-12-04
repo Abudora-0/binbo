@@ -136,7 +136,7 @@ export interface PairSettings {
 }
 
 export interface SyncProgress {
-  phase: "checking" | "copying" | "removing";
+  phase: "checking" | "copying" | "removing" | "paused";
   bytes: number;
   totalBytes: number;
   files: number;
@@ -213,3 +213,57 @@ export const startSync = (planId: number, acknowledged: boolean, phrase: string)
 export const cancelSync = (pairId: number) => invoke<void>("cancel_sync", { pairId });
 
 export const pairHistory = (pairId: number) => invoke<SyncJob[]>("pair_history", { pairId });
+
+/** A pair, a run or the pause switch changed, including from a scheduled check. */
+export const onSyncChanged = (handle: () => void): Promise<UnlistenFn> =>
+  listen("sync://changed", handle);
+
+export type ThemeChoice = "system" | "light" | "dark";
+
+export interface Preferences {
+  theme: ThemeChoice;
+  startWithWindows: boolean;
+  keepInTray: boolean;
+  closeToTray: boolean;
+  notifyOnReview: boolean;
+  maxTransfers: number;
+  /** In MB per second, 0 for no limit. */
+  uploadLimitMb: number;
+  massDeleteLimitPct: number;
+}
+
+export const getPreferences = () => invoke<Preferences>("preferences");
+
+export const savePreferences = (preferences: Preferences) =>
+  invoke<void>("save_preferences", { preferences });
+
+export const onPreferences = (handle: (preferences: Preferences) => void): Promise<UnlistenFn> =>
+  listen<Preferences>("preferences://changed", (event) => handle(event.payload));
+
+export interface DesktopStatus {
+  paused: boolean;
+  /** Whether Ctrl Alt B opens Binbo. */
+  shortcut: boolean;
+}
+
+export const desktopStatus = () => invoke<DesktopStatus>("desktop_status");
+
+export const setPaused = (paused: boolean) => invoke<void>("set_paused", { paused });
+
+export const syncAll = () => invoke<void>("sync_all");
+
+export const showMain = (section: string | null = null) => invoke<void>("show_main", { section });
+
+/** The tray menu asked the main window to open a section. */
+export const onNavigate = (handle: (section: string) => void): Promise<UnlistenFn> =>
+  listen<string>("navigate", (event) => handle(event.payload));
+
+export const fitTray = (height: number) => invoke<void>("fit_tray", { height });
+
+export const hideTray = () => invoke<void>("hide_tray");
+
+export const quit = () => invoke<void>("quit");
+
+export const openLogFolder = () => invoke<void>("open_log_folder");
+
+export const diagnostics = () => invoke<string>("diagnostics");

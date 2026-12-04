@@ -1,7 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { saveGoogleClient, type GoogleClient } from "../api/rclone";
 
-export function GoogleConnection({ client, onSaved }: { client: GoogleClient; onSaved: () => void }) {
+interface Props {
+  client: GoogleClient;
+  onSaved: () => void;
+  /** Shown once the client is saved: whether an account has signed in with it. */
+  status?: string;
+  id?: string;
+  style?: CSSProperties;
+}
+
+export function GoogleConnection({ client, onSaved, status, id, style }: Props) {
   const configured = client.clientId !== null && client.hasSecret;
   const [editing, setEditing] = useState(false);
   const [clientId, setClientId] = useState(client.clientId ?? "");
@@ -22,10 +31,13 @@ export function GoogleConnection({ client, onSaved }: { client: GoogleClient; on
   }
 
   return (
-    <section className="panel">
+    <section className="panel" id={id} style={style}>
       <div className="split">
         <h2>Google connection</h2>
-        {configured && !editing && <button onClick={() => setEditing(true)}>Change</button>}
+        <div className="toolbar">
+          {configured && status && <span className="pill">{status}</span>}
+          {configured && !editing && <button onClick={() => setEditing(true)}>Change</button>}
+        </div>
       </div>
       <p className="muted">
         Binbo signs in with your own Google app. Set it to “In production” so sign-ins do not expire after 7 days.

@@ -393,6 +393,10 @@ button.tab:focus-visible .tab-name {
   gap: 8px;
 }
 
+.toolbar > .pill {
+  align-self: center;
+}
+
 .file-row {
   display: grid;
   grid-template-columns: 30px 34px minmax(0, 1fr) 110px 96px;
@@ -1120,4 +1124,292 @@ input[type="checkbox"]:checked::after {
   gap: 10px;
   border-radius: 10px;
   text-align: left;
+}
+
+/* Settings */
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.settings .panel {
+  scroll-margin-top: 16px;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 240px;
+}
+
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 14px;
+  text-align: left;
+}
+
+.settings-nav button[aria-current="true"] {
+  background: var(--row-selected);
+}
+
+.marker {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.option strong {
+  font-size: 15px;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stepper button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 20px;
+}
+
+.stepper output {
+  min-width: 30px;
+  font: 26px var(--serif);
+  text-align: center;
+}
+
+.stack-row {
+  margin-top: 14px;
+}
+
+/* The settings list gives way to the cards on a narrow window. */
+@media (max-width: 860px) {
+  .settings-nav {
+    position: static;
+    flex-basis: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: none;
+  }
+}
+
+/* Tray popup: its own small window. */
+
+.tray {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 5px solid var(--accent);
+  background: var(--panel);
+  user-select: none;
+}
+
+.tray.paused {
+  border-top-color: #6b7691;
+}
+
+.tray ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tray header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12.5px;
+}
+
+.tray-name {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.tray section {
+  padding: 12px 18px 4px;
+}
+
+.tray-drives {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 180px;
+  margin-top: 8px !important;
+  overflow-y: auto;
+}
+
+.tray-drives li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--row-selected);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tray-drives li > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tray-drives li > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-drives .muted {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tray-empty {
+  padding: 8px 0;
+}
+
+.tray-pairs {
+  max-height: 232px;
+  margin-top: 4px !important;
+  overflow-y: auto;
+}
+
+.tray-pairs li {
+  border-top: 1px solid var(--rule);
+}
+
+.tray-pairs button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.tray-pairs button:hover,
+.tray-menu button:hover {
+  background: var(--row-selected);
+}
+
+.tray-pairs .meter {
+  height: 5px;
+  margin-top: 5px;
+}
+
+.tray.paused .meter > span {
+  background: #6b7691;
+}
+
+.tray-pair-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tray-pair-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tray-state {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.tray-state.tone-good {
+  color: var(--add-ink);
+}
+
+.tray-state.tone-run {
+  color: var(--update-ink);
+}
+
+.tray-state.tone-warn {
+  color: var(--trash-ink);
+}
+
+.tray-state.tone-bad {
+  color: var(--problem);
+}
+
+.tray-state.tone-plain {
+  color: var(--muted);
+}
+
+:root[data-theme="dark"] .tray-state.tone-bad {
+  color: #ff9d94;
+}
+
+.tray > .error {
+  padding: 4px 18px 0;
+  font-size: 12.5px;
+}
+
+.tray-actions {
+  display: flex;
+  gap: 8px;
+  padding: 10px 18px 14px;
+}
+
+.tray-actions button {
+  flex: 1;
+}
+
+.tray-actions button[aria-pressed="true"] {
+  background: var(--rule);
+}
+
+.tray-menu {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.tray-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+  text-align: left;
+}
+
+.tray-menu .muted {
+  font-size: 12px;
+  font-weight: 500;
 }

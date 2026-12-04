@@ -1,13 +1,14 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useState, type ReactNode } from "react";
-import type { Account, Mode, PairSettings } from "../../api/rclone";
+import type { Account, Mode, PairSettings, Schedule } from "../../api/rclone";
 import { Dialog } from "../../components/Dialog";
 import { driveStyle } from "../../components/driveStyle";
 import { FolderIcon } from "../../components/FolderIcon";
 import { FolderPicker } from "../../components/FolderPicker";
 import { PathText } from "../../components/PathText";
+import { Switch } from "../../components/Switch";
 import { freeText, type StorageMap } from "../../useStorage";
-import { remoteLabel } from "./labels";
+import { remoteLabel, SCHEDULE_LABELS } from "./labels";
 
 interface Props {
   title: string;
@@ -44,7 +45,7 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
     if (picked) set({ localPath: picked });
   }
 
-  const local = settings.localPath.trim() ? <PathText path={settings.localPath.trim()} /> : "A folder on this PC";
+  const local = settings.localPath.trim() ? <PathText path={settings.localPath.trim()} /> : up ? "A folder" : "a folder";
   const there = (
     <>
       {account.displayName} <PathText path={remoteLabel(remotePath)} />
@@ -136,12 +137,10 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
                 <strong>Skip Google Docs, Sheets and Slides</strong>
                 <p className="muted">They are not real files and use no storage. You still see them in the browser.</p>
               </div>
-              <button
-                className="switch"
-                role="switch"
-                aria-checked={settings.skipGdocs}
-                aria-label="Skip Google Docs, Sheets and Slides"
-                onClick={() => set({ skipGdocs: !settings.skipGdocs })}
+              <Switch
+                label="Skip Google Docs, Sheets and Slides"
+                on={settings.skipGdocs}
+                onChange={(skipGdocs) => set({ skipGdocs })}
               />
             </div>
             <div className="option">
@@ -154,12 +153,25 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
             <div className="option">
               <div>
                 <strong>When to check for changes</strong>
-                <p className="muted">Scheduled checks arrive together with background sync.</p>
+                <p className="muted">
+                  {settings.schedule === "manual"
+                    ? "Binbo syncs this pair only when you ask."
+                    : up
+                      ? "New and changed files sync on their own while Binbo is running. Removals wait for your review."
+                      : "New files arrive on their own while Binbo is running. Removing or replacing a file here waits for your review."}
+                </p>
               </div>
               <div className="chips" role="group" aria-label="Schedule">
-                <button className="chip" aria-pressed="true">Manual only</button>
-                <button className="chip" aria-pressed="false" disabled>Every hour</button>
-                <button className="chip" aria-pressed="false" disabled>Every day</button>
+                {(Object.keys(SCHEDULE_LABELS) as Schedule[]).map((schedule) => (
+                  <button
+                    key={schedule}
+                    className="chip"
+                    aria-pressed={settings.schedule === schedule}
+                    onClick={() => set({ schedule })}
+                  >
+                    {SCHEDULE_LABELS[schedule]}
+                  </button>
+                ))}
               </div>
             </div>
           </Step>
@@ -179,7 +191,7 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
             <dl className="facts">
               <div><dt>Drive:</dt><dd>{account.displayName} · {freeText(storage[account.id])}</dd></div>
               <div><dt>Google Docs, Sheets and Slides:</dt><dd>{settings.skipGdocs ? "Skipped" : "Exported as Office files"}</dd></div>
-              <div><dt>Checks:</dt><dd>Manual only</dd></div>
+              <div><dt>Checks:</dt><dd>{SCHEDULE_LABELS[settings.schedule]}</dd></div>
             </dl>
           </section>
           {error && <p className="error" role="alert">{error}</p>}

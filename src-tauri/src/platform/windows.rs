@@ -8,30 +8,66 @@ use std::{
 
 use keyring::Entry;
 use tokio::process::{Child, Command};
-use windows_sys::Win32::{
-    Foundation::HANDLE,
-    Storage::FileSystem::GetDriveTypeW,
-    System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
-    },
-    UI::Shell::{
-        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-        FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+use windows_sys::{
+    core::PCWSTR,
+    w,
+    Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE},
+        Storage::FileSystem::GetDriveTypeW,
+        System::{
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+                SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
+            },
+            Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ},
+        },
+        UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+            FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+        },
     },
 };
 
-use super::Platform;
+use super::{Platform, BACKGROUND_ARGUMENT};
 use crate::error::{Error, Result};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREDENTIAL_SERVICE: &str = "app.binbo.desktop";
 const DRIVE_FIXED: u32 = 3;
+const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_VALUE: PCWSTR = w!("Binbo");
 
 pub struct Windows;
 
 impl Platform for Windows {
+    fn set_autostart(&self, enabled: bool) -> Result<()> {
+        let status = if enabled {
+            let command = run_command(&env::current_exe()?);
+            // SAFETY: the names and `command` are null-terminated, and the size is in bytes.
+            unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    RUN_KEY,
+                    RUN_VALUE,
+                    REG_SZ,
+                    command.as_ptr().cast(),
+                    mem::size_of_val(command.as_slice()) as u32,
+                )
+            }
+        } else {
+            // SAFETY: both names are null-terminated.
+            match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) } {
+                ERROR_FILE_NOT_FOUND => ERROR_SUCCESS,
+                status => status,
+            }
+        };
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32).into());
+        }
+        Ok(())
+    }
+
     fn rclone_file_name(&self) -> &'static str {
         "rclone.exe"
     }
@@ -176,6 +212,14 @@ impl Platform for Windows {
     }
 }
 
+/// The program quoted for the Run key, as a null-terminated wide string.
+fn run_command(program: &Path) -> Vec<u16> {
+    let mut command: Vec<u16> = "\"".encode_utf16().collect();
+    command.extend(program.as_os_str().encode_wide());
+    command.extend(format!("\" {BACKGROUND_ARGUMENT}\0").encode_utf16());
+    command
+}
+
 fn entry(key: &str) -> Result<Entry> {
     Entry::new(CREDENTIAL_SERVICE, key).map_err(|error| Error::Secret(error.to_string()))
 }
@@ -215,6 +259,15 @@ fn job() -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quotes_the_program_started_at_sign_in() {
+        let command = run_command(Path::new(r"C:\Program Files\Binbo\binbo.exe"));
+        assert_eq!(
+            String::from_utf16(&command).unwrap(),
+            "\"C:\\Program Files\\Binbo\\binbo.exe\" --background\0"
+        );
+    }
 
     #[test]
     fn maps_rclone_names_to_the_names_on_disk() {

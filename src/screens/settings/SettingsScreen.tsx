@@ -1,0 +1,240 @@
+import { getVersion } from "@tauri-apps/api/app";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  diagnostics,
+  openLogFolder,
+  type EngineStatus,
+  type GoogleClient,
+  type Preferences,
+  type ThemeChoice,
+} from "../../api/rclone";
+import { Chips } from "../../components/Chips";
+import { Switch } from "../../components/Switch";
+import { GoogleConnection } from "../GoogleConnection";
+
+interface Props {
+  preferences: Preferences;
+  error: string | null;
+  onChange: (changes: Partial<Preferences>) => void;
+  client: GoogleClient;
+  connected: boolean;
+  onClientSaved: () => void;
+  engine: EngineStatus;
+  shortcut: boolean;
+}
+
+/** Section markers in the side list, matched by the top edge of each card. */
+const SECTIONS = [
+  ["google", "Google connection", "var(--drive-0-icon)"],
+  ["safety", "Safety", "var(--drive-2-icon)"],
+  ["speed", "Speed and limits", "var(--drive-1-icon)"],
+  ["startup", "Startup and tray", "var(--drive-3-icon)"],
+  ["look", "Appearance", "var(--drive-2-icon)"],
+  ["about", "About and help", "var(--drive-1-icon)"],
+] as const;
+
+type SectionId = (typeof SECTIONS)[number][0];
+
+const edge = (id: SectionId) => ({ "--bar": SECTIONS.find(([section]) => section === id)![2] }) as CSSProperties;
+
+const REMOVAL_LIMITS: [number, string][] = [10, 20, 30].map((n) => [n, `${n}%`]);
+const UPLOAD_LIMITS: [number, string][] = [[0, "No limit"], [1, "1 MB/s"], [5, "5 MB/s"], [10, "10 MB/s"]];
+const THEMES: [ThemeChoice, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+const MAX_TRANSFERS = 8;
+
+export function SettingsScreen({ preferences, error, onChange, client, connected, onClientSaved, engine, shortcut }: Props) {
+  const [current, setCurrent] = useState<SectionId>("google");
+  const { maxTransfers, keepInTray } = preferences;
+
+  const show = (id: SectionId) => {
+    setCurrent(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    <div className="settings">
+      <div className="screen-title">
+        <span className="eyebrow">Make Binbo yours</span>
+        <h1>Settings</h1>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="columns">
+        <nav className="settings-nav" aria-label="Settings sections">
+          {SECTIONS.map(([id, label, color]) => (
+            <button key={id} aria-current={current === id ? "true" : undefined} onClick={() => show(id)}>
+              <span className="marker" style={{ background: color }} />
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="column-main">
+          <GoogleConnection
+            id="google"
+            style={edge("google")}
+            client={client}
+            onSaved={onClientSaved}
+            status={connected ? "Connected" : "Saved"}
+          />
+
+          <Card id="safety" title="Safety">
+            <Row
+              title="Pause when a sync would delete a lot"
+              note="If more than this share of a pair's files would be removed, Binbo stops and asks."
+            >
+              <Chips
+                label="Mass-delete limit"
+                value={preferences.massDeleteLimitPct}
+                options={REMOVAL_LIMITS}
+                onChange={(massDeleteLimitPct) => onChange({ massDeleteLimitPct })}
+              />
+            </Row>
+            <Row title="Dry run before the first sync" note="Every new pair shows what will change first.">
+              <span className="pill">Always on</span>
+            </Row>
+            <Row title="Removed files can be brought back" note="They go to the Drive trash or the Recycle Bin.">
+              <span className="pill">Always on</span>
+            </Row>
+          </Card>
+
+          <Card id="speed" title="Speed and limits">
+            <Row title="Files at the same time" note="Lower is gentler on Google's limits and on slow connections.">
+              <div className="stepper">
+                <button
+                  aria-label="Fewer files at once"
+                  disabled={maxTransfers <= 1}
+                  onClick={() => onChange({ maxTransfers: maxTransfers - 1 })}
+                >
+                  −
+                </button>
+                <output aria-live="polite">{maxTransfers}</output>
+                <button
+                  aria-label="More files at once"
+                  disabled={maxTransfers >= MAX_TRANSFERS}
+                  onClick={() => onChange({ maxTransfers: maxTransfers + 1 })}
+                >
+                  +
+                </button>
+              </div>
+            </Row>
+            <Row title="Upload speed limit" note="Keep some bandwidth free for everything else.">
+              <Chips
+                label="Upload speed limit"
+                value={preferences.uploadLimitMb}
+                options={UPLOAD_LIMITS}
+                onChange={(uploadLimitMb) => onChange({ uploadLimitMb })}
+              />
+            </Row>
+          </Card>
+
+          <Card id="startup" title="Startup and tray">
+            <Row title="Start Binbo with Windows" note="Opens quietly in the tray when you sign in.">
+              <Switch
+                label="Start Binbo with Windows"
+                on={preferences.startWithWindows}
+                onChange={(startWithWindows) => onChange({ startWithWindows })}
+              />
+            </Row>
+            <Row
+              title="Keep running in the tray"
+              note={`An icon by the clock shows how syncing is going.${shortcut ? " Ctrl Alt B opens Binbo." : ""}`}
+            >
+              <Switch label="Keep running in the tray" on={keepInTray} onChange={(on) => onChange({ keepInTray: on })} />
+            </Row>
+            <Row
+              title="Closing the window hides it to the tray"
+              note="Scheduled checks carry on. Quit from the tray menu when you really want to stop."
+            >
+              <Switch
+                label="Closing the window hides it to the tray"
+                on={keepInTray && preferences.closeToTray}
+                disabled={!keepInTray}
+                onChange={(closeToTray) => onChange({ closeToTray })}
+              />
+            </Row>
+            <Row title="Tell me when a sync needs review" note="A small Windows notification. Never for routine syncs.">
+              <Switch
+                label="Tell me when a sync needs review"
+                on={preferences.notifyOnReview}
+                onChange={(notifyOnReview) => onChange({ notifyOnReview })}
+              />
+            </Row>
+          </Card>
+
+          <Card id="look" title="Appearance">
+            <Row title="Theme" note="System follows your Windows setting.">
+              <Chips label="Theme" value={preferences.theme} options={THEMES} onChange={(theme) => onChange({ theme })} />
+            </Row>
+          </Card>
+
+          <About engine={engine} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function About({ engine }: { engine: EngineStatus }) {
+  const [version, setVersion] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getVersion().then(setVersion);
+  }, []);
+
+  async function run(action: () => Promise<unknown>, done: string | null) {
+    try {
+      await action();
+      setMessage(done);
+    } catch (reason) {
+      setMessage(String(reason));
+    }
+  }
+
+  return (
+    <Card id="about" title="About and help">
+      <p className="muted stack">
+        Version {version}
+        {engine.state === "ready" && ` · rclone ${engine.version.replace(/^v/, "")}`}
+      </p>
+      <div className="toolbar stack-row">
+        <button onClick={() => void run(openLogFolder, null)}>Open log folder</button>
+        <button
+          onClick={() =>
+            void run(async () => navigator.clipboard.writeText(await diagnostics()), "Diagnostics copied.")
+          }
+        >
+          Copy diagnostics
+        </button>
+        <button disabled title="Arrives with the installer">Check for updates</button>
+      </div>
+      {message && <p className="muted stack" role="status">{message}</p>}
+      <p className="muted stack">
+        Binbo talks to its sync engine on this PC only. Nothing is sent anywhere except to Google, from your own
+        computer. Update checks arrive with the installer.
+      </p>
+    </Card>
+  );
+}
+
+function Card({ id, title, children }: { id: SectionId; title: string; children: ReactNode }) {
+  return (
+    <section className="panel" id={id} style={edge(id)}>
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Row({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+  return (
+    <div className="option">
+      <div>
+        <strong>{title}</strong>
+        <p className="muted">{note}</p>
+      </div>
+      {children}
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-//! Carrying out a reviewed plan.
+//! Carrying out a run, within what was approved for it.
 
 use std::{
     cmp::Reverse,
@@ -32,6 +32,8 @@ pub enum Phase {
     Checking,
     Copying,
     Removing,
+    /// Waiting for the user to resume. The figures are those from when it stopped.
+    Paused,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -55,17 +57,69 @@ pub struct Report {
     pub error_summary: Option<String>,
 }
 
+/// What lets a run change files.
+#[derive(Debug, Clone)]
+pub enum Approval {
+    /// The user looked at this plan, so the run must stay within it.
+    Reviewed(Plan),
+    /// Nobody looked, so nothing may be removed.
+    Unreviewed {
+        limit_percent: u64,
+        /// Whether a down-sync may overwrite changed files on this PC.
+        replace_local: bool,
+    },
+}
+
+impl Approval {
+    fn limit_percent(&self) -> u64 {
+        match self {
+            Self::Reviewed(plan) => plan.limit_percent,
+            Self::Unreviewed { limit_percent, .. } => *limit_percent,
+        }
+    }
+
+    /// Why a fresh dry run may not be carried out without a new review.
+    fn objection(&self, mode: Mode, fresh: &Plan) -> Option<String> {
+        match self {
+            Self::Reviewed(plan) => (!plan.covers(fresh))
+                .then(|| "The folders changed since your review. Review them again.".into()),
+            Self::Unreviewed { replace_local, .. } => {
+                let removed = fresh.totals(Action::Trash).files;
+                let replaced = fresh.totals(Action::Update).files;
+                if removed > 0 {
+                    Some(format!(
+                        "Waiting for your review. Files to remove: {removed}."
+                    ))
+                } else if mode == Mode::OneWayDown && !replace_local && replaced > 0 {
+                    Some(format!(
+                        "Waiting for your review. Files to replace on this PC: {replaced}."
+                    ))
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
+
+/// How the owner of a run steers it.
+pub struct Control {
+    pub cancel: watch::Receiver<bool>,
+    pub paused: watch::Receiver<bool>,
+}
+
 pub struct Run<'a> {
     pub engine: &'a Engine,
     pub drive: &'a Root,
     pub settings: &'a Settings,
-    pub reviewed: &'a Plan,
+    pub approval: &'a Approval,
     pub transfers: u64,
 }
 
 enum Stop {
     Cancelled,
-    Review,
+    Paused,
+    Review(String),
     Failed(Error),
 }
 
@@ -80,17 +134,23 @@ impl Run<'_> {
     pub async fn execute(
         &self,
         progress: &watch::Sender<Progress>,
-        mut cancel: watch::Receiver<bool>,
+        mut control: Control,
     ) -> Report {
         let mut report = Report::default();
-        let result = self.attempt(&mut report, progress, &mut cancel).await;
+        let result = loop {
+            if !wait_while_paused(progress, &mut control).await {
+                break Err(Stop::Cancelled);
+            }
+            match self.attempt(&mut report, progress, &mut control).await {
+                // Starts over from a new dry run once resumed.
+                Err(Stop::Paused) => continue,
+                result => break result,
+            }
+        };
         let (status, error) = match result {
             Ok(()) => (Outcome::Ok, None),
-            Err(Stop::Cancelled) => (Outcome::Cancelled, None),
-            Err(Stop::Review) => (
-                Outcome::Review,
-                Some("The folders changed since your review. Review them again.".into()),
-            ),
+            Err(Stop::Cancelled | Stop::Paused) => (Outcome::Cancelled, None),
+            Err(Stop::Review(reason)) => (Outcome::Review, Some(reason)),
             Err(Stop::Failed(error)) => {
                 let message = error.to_string();
                 (Outcome::Failed, Some(redact(&message).to_owned()))
@@ -105,32 +165,35 @@ impl Run<'_> {
         &self,
         report: &mut Report,
         progress: &watch::Sender<Progress>,
-        cancel: &mut watch::Receiver<bool>,
+        control: &mut Control,
     ) -> std::result::Result<(), Stop> {
+        let limit = self.approval.limit_percent();
         let fresh = tokio::select! {
             biased;
-            () = cancelled(cancel) => return Err(Stop::Cancelled),
-            fresh = plan::build(self.engine, self.drive, self.settings, self.reviewed.limit_percent) => fresh?,
+            stop = halted(control) => return Err(stop),
+            fresh = plan::build(self.engine, self.drive, self.settings, limit) => fresh?,
         };
-        if !self.reviewed.covers(&fresh) {
-            return Err(Stop::Review);
+        if let Some(reason) = self.approval.objection(self.settings.mode, &fresh) {
+            return Err(Stop::Review(reason));
         }
-        if fresh.is_empty() {
+        let reviewed = matches!(self.approval, Approval::Reviewed(_));
+        // Empty folders alone are only tidied up in a run the user asked to see.
+        if fresh.changes.is_empty() && (!reviewed || fresh.extra_folders.is_empty()) {
             return Ok(());
         }
 
-        self.transfer(&fresh, report, progress, cancel).await?;
-        report.files_added = fresh.totals(Action::Add).files;
-        report.files_updated = fresh.totals(Action::Update).files;
+        self.transfer(&fresh, report, progress, control).await?;
 
-        if self.settings.mode == Mode::OneWayDown {
-            if *cancel.borrow() {
+        if self.settings.mode == Mode::OneWayDown && reviewed {
+            if *control.cancel.borrow() {
                 return Err(Stop::Cancelled);
             }
             progress.send_modify(|progress| progress.phase = Phase::Removing);
             remove_extras(Path::new(&self.settings.local_path), &fresh).await?;
         }
-        report.files_trashed = fresh.totals(Action::Trash).files;
+        report.files_added += fresh.totals(Action::Add).files;
+        report.files_updated += fresh.totals(Action::Update).files;
+        report.files_trashed += fresh.totals(Action::Trash).files;
         Ok(())
     }
 
@@ -141,7 +204,7 @@ impl Run<'_> {
         plan: &Plan,
         report: &mut Report,
         progress: &watch::Sender<Progress>,
-        cancel: &mut watch::Receiver<bool>,
+        control: &mut Control,
     ) -> std::result::Result<(), Stop> {
         let (source, destination) = plan::endpoints(self.drive, self.settings);
         let mut config = json!({ "Transfers": self.transfers, "UseListR": true });
@@ -172,11 +235,14 @@ impl Run<'_> {
             )
             .await?;
 
+        let bytes_before = report.bytes;
+        let mut copied = 0;
         loop {
             tokio::select! {
-                () = cancelled(cancel) => {
+                stop = halted(control) => {
                     client.stop_job(job).await?;
-                    return Err(Stop::Cancelled);
+                    report.files_added += copied;
+                    return Err(stop);
                 }
                 () = sleep(POLL_INTERVAL) => {}
             }
@@ -184,7 +250,8 @@ impl Run<'_> {
             let stats: Stats = client
                 .call("core/stats", json!({ "group": format!("job/{job}") }))
                 .await?;
-            report.bytes = stats.bytes;
+            report.bytes = bytes_before + stats.bytes;
+            copied = stats.transfers;
             progress.send_modify(|progress| {
                 progress.bytes = stats.bytes;
                 progress.total_bytes = stats.total_bytes;
@@ -197,8 +264,8 @@ impl Run<'_> {
                 return Ok(());
             }
             // What did happen before it stopped.
-            report.files_added = stats.transfers;
-            report.files_trashed = stats.deletes;
+            report.files_added += stats.transfers;
+            report.files_trashed += stats.deletes;
             return Err(Error::Rclone(status.error).into());
         }
     }
@@ -213,10 +280,35 @@ struct Stats {
     deletes: u64,
 }
 
-async fn cancelled(cancel: &mut watch::Receiver<bool>) {
-    // A dropped sender means nobody can cancel any more.
-    if cancel.wait_for(|cancel| *cancel).await.is_err() {
+async fn raised(flag: &mut watch::Receiver<bool>) {
+    // A dropped sender means the flag can never be raised.
+    if flag.wait_for(|raised| *raised).await.is_err() {
         std::future::pending::<()>().await;
+    }
+}
+
+/// Resolves when the run has to stop what it is doing.
+async fn halted(control: &mut Control) -> Stop {
+    tokio::select! {
+        biased;
+        () = raised(&mut control.cancel) => Stop::Cancelled,
+        () = raised(&mut control.paused) => Stop::Paused,
+    }
+}
+
+/// False if the run was cancelled while it waited.
+async fn wait_while_paused(progress: &watch::Sender<Progress>, control: &mut Control) -> bool {
+    if !*control.paused.borrow() {
+        return true;
+    }
+    progress.send_modify(|progress| progress.phase = Phase::Paused);
+    tokio::select! {
+        biased;
+        () = raised(&mut control.cancel) => false,
+        _ = control.paused.wait_for(|paused| !*paused) => {
+            progress.send_replace(Progress::default());
+            true
+        }
     }
 }
 
@@ -283,6 +375,39 @@ fn is_empty_folder(path: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_removed_without_a_review() {
+        let plan = |action| Plan {
+            changes: vec![plan::Change {
+                path: "a.txt".into(),
+                action,
+                size: 1,
+            }],
+            destination_files: 10,
+            limit_percent: 20,
+            ..Plan::default()
+        };
+        let scheduled = Approval::Unreviewed {
+            limit_percent: 20,
+            replace_local: false,
+        };
+        let asked_for = Approval::Unreviewed {
+            limit_percent: 20,
+            replace_local: true,
+        };
+
+        for approval in [&scheduled, &asked_for] {
+            for mode in [Mode::OneWayUp, Mode::OneWayDown] {
+                assert!(approval.objection(mode, &plan(Action::Trash)).is_some());
+                assert!(approval.objection(mode, &plan(Action::Add)).is_none());
+            }
+        }
+        let update = plan(Action::Update);
+        assert!(scheduled.objection(Mode::OneWayUp, &update).is_none());
+        assert!(scheduled.objection(Mode::OneWayDown, &update).is_some());
+        assert!(asked_for.objection(Mode::OneWayDown, &update).is_none());
+    }
 
     #[test]
     fn never_leaves_the_pair_folder() {

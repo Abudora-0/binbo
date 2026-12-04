@@ -4,7 +4,7 @@ use rusqlite::{params, types::Type, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
-use super::{run::Report, Job, Outcome, Pair, Settings};
+use super::{run::Report, Job, Outcome, Pair, Schedule, Settings};
 use crate::{db::Db, error::Result};
 
 const PAIR_COLUMNS: &str = "id, account_id, local_path, remote_path, mode, skip_gdocs, schedule, \
@@ -191,6 +191,39 @@ impl Db {
         Ok(())
     }
 
+    /// Forgets a run that found nothing to do, so routine checks do not fill the history.
+    pub(super) fn discard_job(&self, job: i64, pair_id: i64) -> Result<()> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM sync_jobs WHERE id = ?1", [job])?;
+        transaction.execute(
+            "UPDATE folder_pairs SET last_status = ?2 WHERE id = ?1",
+            params![pair_id, to_text(Outcome::Ok)],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Reviewed pairs whose scheduled check is due.
+    pub(super) fn due_pairs(&self) -> Result<Vec<i64>> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "SELECT id FROM folder_pairs
+             WHERE enabled AND reviewed_at IS NOT NULL AND schedule != ?1
+               AND (last_run_at IS NULL OR last_run_at <= strftime(
+                       '%Y-%m-%dT%H:%M:%SZ', 'now',
+                       CASE schedule WHEN ?2 THEN '-1 hour' ELSE '-1 day' END))
+             ORDER BY id",
+        )?;
+        let ids = statement
+            .query_map(
+                params![to_text(Schedule::Manual), to_text(Schedule::Hourly)],
+                |row| row.get(0),
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
     /// Anything still marked as running was cut off when Binbo last closed.
     pub(super) fn interrupt_running_jobs(&self) -> Result<()> {
         let running = to_text(Outcome::Running);
@@ -226,7 +259,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sync::{Mode, Schedule};
+    use crate::sync::Mode;
 
     fn db_with_pair() -> (tempfile::TempDir, Db, i64) {
         let folder = tempfile::tempdir().unwrap();
@@ -286,6 +319,39 @@ mod tests {
         settings.remote_path = "Other".into();
         db.update_pair(id, &settings, true).unwrap();
         assert!(db.pair(id).unwrap().unwrap().reviewed_at.is_none());
+    }
+
+    #[test]
+    fn schedules_only_reviewed_pairs_that_are_due() {
+        let (_folder, db, id) = db_with_pair();
+        let mut settings = db.pair(id).unwrap().unwrap().settings;
+        settings.schedule = Schedule::Hourly;
+        db.update_pair(id, &settings, false).unwrap();
+        assert!(db.due_pairs().unwrap().is_empty(), "never reviewed");
+
+        db.start_job(id).unwrap();
+        assert!(db.due_pairs().unwrap().is_empty(), "just ran");
+
+        let ran = |ago: &str| {
+            db.lock()
+                .execute(
+                    "UPDATE folder_pairs SET last_run_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)",
+                    [ago],
+                )
+                .unwrap();
+        };
+        ran("-2 hours");
+        assert_eq!(db.due_pairs().unwrap(), [id]);
+
+        settings.schedule = Schedule::Daily;
+        db.update_pair(id, &settings, false).unwrap();
+        assert!(db.due_pairs().unwrap().is_empty(), "not a day yet");
+        ran("-25 hours");
+        assert_eq!(db.due_pairs().unwrap(), [id]);
+
+        settings.schedule = Schedule::Manual;
+        db.update_pair(id, &settings, false).unwrap();
+        assert!(db.due_pairs().unwrap().is_empty());
     }
 
     #[test]

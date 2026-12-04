@@ -45,6 +45,25 @@ async fn serves_requests_with_an_encrypted_config() {
 }
 
 #[tokio::test]
+async fn limits_uploads_only() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = common::start(sidecar(), folder.path().join("rclone.conf"));
+    wait_for(&engine, ready).await;
+    let client = engine.client().unwrap();
+    let limits = || client.call::<serde_json::Value>("core/bwlimit", json!({}));
+
+    client.limit_uploads(5).await.unwrap();
+    let limited = limits().await.unwrap();
+    assert_eq!(limited["bytesPerSecondTx"], 5 * 1024 * 1024, "{limited}");
+    assert_eq!(limited["bytesPerSecondRx"], -1, "{limited}");
+
+    client.limit_uploads(0).await.unwrap();
+    let open = limits().await.unwrap();
+    assert_eq!(open["bytesPerSecond"], -1, "{open}");
+    engine.shutdown().await;
+}
+
+#[tokio::test]
 async fn replaces_a_process_that_dies() {
     let folder = tempfile::tempdir().unwrap();
     let engine = common::start(sidecar(), folder.path().join("rclone.conf"));

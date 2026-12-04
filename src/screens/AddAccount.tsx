@@ -14,7 +14,7 @@ export function AddAccount({ disabled, onAdded }: Props) {
 
   useEffect(() => {
     if (!signingIn) return;
-    const timer = setInterval(() => signInLink().then(setLink), 1000);
+    const timer = setInterval(() => !document.hidden && void signInLink().then(setLink), 1000);
     return () => {
       clearInterval(timer);
       setLink(null);

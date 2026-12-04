@@ -1,4 +1,4 @@
-//! Owns the pairs, the plan waiting for review and the runs in progress.
+//! Owns the pairs, the plan waiting for review, the runs in progress and the schedule.
 
 use std::{
     collections::HashMap,
@@ -10,25 +10,40 @@ use std::{
 };
 
 use serde::Serialize;
-use tokio::sync::watch;
+use tokio::{
+    sync::{broadcast, watch},
+    task::JoinHandle,
+};
 
 use super::{
     plan::{self, Action, Change, Confirm, Plan, Totals},
     rules,
-    run::{Progress, Run},
-    Job, Pair, Schedule, Settings,
+    run::{Approval, Control, Progress, Report, Run},
+    Job, Outcome, Pair, Schedule, Settings,
 };
 use crate::{
     accounts,
     db::Db,
     drive::Root,
     error::{Error, Result},
+    preferences::Preferences,
     rclone::engine::Engine,
 };
 
 /// The review lists this many changes of each kind. The totals cover all of them.
 const SHOWN_PER_ACTION: usize = 300;
 const HISTORY_LENGTH: u32 = 20;
+const PAUSED_SETTING: &str = "paused";
+/// Events nobody has read yet. A listener that falls behind only misses repeats.
+const EVENT_BACKLOG: usize = 32;
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// A pair, a run or the pause switch changed.
+    Changed,
+    /// A run stopped because the user has to look first.
+    NeedsReview(Pair),
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +93,8 @@ struct Inner {
     planning: Mutex<Option<watch::Sender<bool>>>,
     pending: Mutex<Option<Pending>>,
     running: Mutex<HashMap<i64, Running>>,
+    paused: watch::Sender<bool>,
+    events: broadcast::Sender<Event>,
 }
 
 #[derive(Clone)]
@@ -90,6 +107,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Service {
     pub(crate) fn new(db: Arc<Db>, engine: Engine, private: PathBuf) -> Result<Self> {
         db.interrupt_running_jobs()?;
+        let paused = db.setting(PAUSED_SETTING)?.as_deref() == Some("true");
         Ok(Self(Arc::new(Inner {
             db,
             engine,
@@ -98,7 +116,30 @@ impl Service {
             planning: Mutex::default(),
             pending: Mutex::default(),
             running: Mutex::default(),
+            paused: watch::Sender::new(paused),
+            events: broadcast::Sender::new(EVENT_BACKLOG),
         })))
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.0.events.subscribe()
+    }
+
+    /// Tells listeners to look again.
+    pub fn changed(&self) {
+        self.emit(Event::Changed);
+    }
+
+    pub fn paused(&self) -> bool {
+        *self.0.paused.borrow()
+    }
+
+    /// Runs in progress stop where they are and carry on when resumed.
+    pub fn set_paused(&self, paused: bool) -> Result<()> {
+        self.0.db.set_setting(PAUSED_SETTING, &paused.to_string())?;
+        self.0.paused.send_replace(paused);
+        self.changed();
+        Ok(())
     }
 
     pub fn pairs(&self) -> Result<Vec<PairView>> {
@@ -136,13 +177,16 @@ impl Service {
             }
             None => self.0.db.insert_pair(&settings)?,
         };
+        self.changed();
         self.find(id)
     }
 
     /// Forgets the pair. No files on either side are touched.
     pub fn remove(&self, pair_id: i64) -> Result<()> {
         self.expect_idle(pair_id)?;
-        self.0.db.delete_pair(pair_id)
+        self.0.db.delete_pair(pair_id)?;
+        self.changed();
+        Ok(())
     }
 
     /// Does a dry run and keeps the result until it is started or replaced.
@@ -176,7 +220,7 @@ impl Service {
             _ = cancelled.wait_for(|cancelled| *cancelled) => {
                 return Err(Error::Invalid("The preview was cancelled.".into()));
             }
-            plan = plan::build(&self.0.engine, &drive, &settings, self.limit_percent()?) => plan?,
+            plan = plan::build(&self.0.engine, &drive, &settings, self.preferences()?.mass_delete_limit_pct) => plan?,
         };
 
         let id = self.0.next_plan.fetch_add(1, Ordering::Relaxed);
@@ -198,6 +242,7 @@ impl Service {
 
     /// Saves the reviewed pair if needed and runs it in the background.
     pub async fn start(&self, plan_id: u64, acknowledged: bool, phrase: &str) -> Result<Pair> {
+        self.expect_resumed()?;
         let pending = {
             let mut slot = lock(&self.0.pending);
             match slot.take() {
@@ -217,8 +262,80 @@ impl Service {
             }
         };
         let pair = self.save(pending.pair_id, &pending.settings)?;
+        let id = pair.id;
+        self.launch(pair, Approval::Reviewed(pending.plan))?;
+        self.find(id)
+    }
+
+    /// "Sync all": every reviewed pair, one after another. Anything that would
+    /// remove files waits for a review.
+    pub async fn sync_all(&self) -> Result<()> {
+        self.expect_resumed()?;
+        let ids = self.0.db.pairs()?.into_iter().map(|pair| pair.id).collect();
+        let service = self.clone();
+        tokio::spawn(async move { service.run_each(ids, true).await });
+        Ok(())
+    }
+
+    /// Runs the scheduled checks that are due. A down-sync that would replace
+    /// a file on this PC waits for a review.
+    pub async fn run_due(&self) {
+        // Nothing can run while the engine is starting; the next check will.
+        if self.paused() || self.0.engine.client().is_err() {
+            return;
+        }
+        match self.0.db.due_pairs() {
+            Ok(ids) => self.run_each(ids, false).await,
+            Err(error) => log::error!("could not look for scheduled checks: {error}"),
+        }
+    }
+
+    async fn run_each(&self, ids: Vec<i64>, replace_local: bool) {
+        for id in ids {
+            if self.paused() {
+                break;
+            }
+            match self.launch_unreviewed(id, replace_local) {
+                Ok(Some(run)) => {
+                    if let Err(error) = run.await {
+                        log::error!("the run of pair {id} stopped: {error}");
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => log::warn!("pair {id} was not run: {error}"),
+            }
+        }
+    }
+
+    /// Starts a run nobody has just reviewed. Pairs that never were are left alone.
+    fn launch_unreviewed(&self, id: i64, replace_local: bool) -> Result<Option<JoinHandle<()>>> {
+        let pair = self.find(id)?;
+        if pair.reviewed_at.is_none() || lock(&self.0.running).contains_key(&id) {
+            return Ok(None);
+        }
+        // The folders may have changed since the pair was saved.
+        if let Err(error) = self.checked(Some(id), &pair.settings) {
+            let job = self.0.db.start_job(id)?;
+            let report = Report {
+                status: Outcome::Failed,
+                error_summary: Some(error.to_string()),
+                ..Report::default()
+            };
+            self.0.db.finish_job(job, id, &report)?;
+            self.changed();
+            return Ok(None);
+        }
+        let approval = Approval::Unreviewed {
+            limit_percent: self.preferences()?.mass_delete_limit_pct,
+            replace_local,
+        };
+        self.launch(pair, approval).map(Some)
+    }
+
+    /// Runs a pair in the background.
+    fn launch(&self, pair: Pair, approval: Approval) -> Result<JoinHandle<()>> {
         let drive = self.drive(&pair.settings)?;
-        let transfers = self.transfers()?;
+        let transfers = self.preferences()?.max_transfers;
 
         let (progress, progress_seen) = watch::channel(Progress::default());
         let (cancel, cancelled) = watch::channel(false);
@@ -238,26 +355,50 @@ impl Service {
             job
         };
 
+        self.changed();
+
         let service = self.clone();
-        let (pair_id, settings) = (pair.id, pair.settings.clone());
-        tokio::spawn(async move {
+        let control = Control {
+            cancel: cancelled,
+            paused: self.0.paused.subscribe(),
+        };
+        Ok(tokio::spawn(async move {
             let report = Run {
                 engine: &service.0.engine,
                 drive: &drive,
-                settings: &settings,
-                reviewed: &pending.plan,
+                settings: &pair.settings,
+                approval: &approval,
                 transfers,
             }
-            .execute(&progress, cancelled)
+            .execute(&progress, control)
             .await;
-            log::info!("pair {pair_id} finished: {:?}", report.status);
-            let mut running = lock(&service.0.running);
-            if let Err(error) = service.0.db.finish_job(job, pair_id, &report) {
+            let routine = matches!(approval, Approval::Unreviewed { .. });
+            service.record(job, pair.id, routine, &report);
+        }))
+    }
+
+    fn record(&self, job: i64, pair_id: i64, routine: bool, report: &Report) {
+        log::info!("pair {pair_id} finished: {:?}", report.status);
+        let nothing_done = report.status == Outcome::Ok
+            && report.files_added + report.files_updated + report.files_trashed == 0;
+        {
+            let mut running = lock(&self.0.running);
+            let saved = if routine && nothing_done {
+                self.0.db.discard_job(job, pair_id)
+            } else {
+                self.0.db.finish_job(job, pair_id, report)
+            };
+            if let Err(error) = saved {
                 log::error!("could not record the run of pair {pair_id}: {error}");
             }
             running.remove(&pair_id);
-        });
-        self.find(pair.id)
+        }
+        if report.status == Outcome::Review {
+            if let Ok(pair) = self.find(pair_id) {
+                self.emit(Event::NeedsReview(pair));
+            }
+        }
+        self.changed();
     }
 
     pub fn cancel(&self, pair_id: i64) {
@@ -288,6 +429,22 @@ impl Service {
         Ok(())
     }
 
+    fn expect_resumed(&self) -> Result<()> {
+        if self.paused() {
+            return Err(Error::Invalid("Syncing is paused. Resume it first.".into()));
+        }
+        Ok(())
+    }
+
+    fn emit(&self, event: Event) {
+        // Fails only when nobody is listening.
+        let _ = self.0.events.send(event);
+    }
+
+    fn preferences(&self) -> Result<Preferences> {
+        Preferences::load(&self.0.db)
+    }
+
     fn checked(&self, pair_id: Option<i64>, settings: &Settings) -> Result<Settings> {
         accounts::find(&self.0.db, settings.account_id)?;
         rules::check(settings, pair_id, &self.0.db.pairs()?, &self.0.private)
@@ -296,22 +453,6 @@ impl Service {
     fn drive(&self, settings: &Settings) -> Result<Root> {
         let account = accounts::find(&self.0.db, settings.account_id)?;
         Ok(Root::google(&account.rclone_remote_name))
-    }
-
-    /// The share of a pair's files that may be removed before typing is required.
-    fn limit_percent(&self) -> Result<u64> {
-        self.number("mass_delete_limit_pct", 20, 10, 30)
-    }
-
-    fn transfers(&self) -> Result<u64> {
-        self.number("max_transfers", 4, 1, 8)
-    }
-
-    fn number(&self, key: &str, default: u64, min: u64, max: u64) -> Result<u64> {
-        let stored = self.0.db.setting(key)?;
-        Ok(stored
-            .and_then(|value| value.parse().ok())
-            .map_or(default, |value: u64| value.clamp(min, max)))
     }
 }
 

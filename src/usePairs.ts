@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listPairs, type Pair } from "./api/rclone";
+import { listPairs, onSyncChanged, type Pair } from "./api/rclone";
+import { useSubscription } from "./useSubscription";
 
 const POLL_MS = 1000;
 
@@ -30,6 +31,7 @@ export function usePairs(onFinished: (accountId: number) => void) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  useSubscription(onSyncChanged, () => void reload());
 
   const running = pairs?.some((pair) => pair.progress) ?? false;
   useEffect(() => {

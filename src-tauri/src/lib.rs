@@ -1,17 +1,22 @@
 mod accounts;
 mod commands;
 mod db;
+mod desktop;
+mod diagnostics;
 pub mod drive;
 pub mod error;
 mod google;
 mod platform;
+mod preferences;
 mod random;
 pub mod rclone;
 pub mod sync;
+mod tray;
 
 use std::{error::Error, fs, sync::Arc};
 
-use tauri::{async_runtime, AppHandle, Emitter, Manager, RunEvent};
+use tauri::{async_runtime, Manager, RunEvent};
+use tauri_plugin_global_shortcut::ShortcutState;
 
 use crate::{
     commands::App,
@@ -23,12 +28,14 @@ use crate::{
     sync::Service,
 };
 
-const ENGINE_EVENT: &str = "engine://status";
-
 pub fn run() {
     let app = tauri::Builder::default()
         // Must be registered first so a second launch exits before doing any work.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| focus(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            if !started_in_background(&arguments) {
+                desktop::show_main(app);
+            }
+        }))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -36,7 +43,18 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        desktop::show_main(app);
+                    }
+                })
+                .build(),
+        )
         .setup(setup)
+        .on_window_event(desktop::window_event)
         .invoke_handler(tauri::generate_handler![
             commands::engine_status,
             commands::restart_engine,
@@ -67,6 +85,17 @@ pub fn run() {
             commands::start_sync,
             commands::cancel_sync,
             commands::pair_history,
+            commands::preferences,
+            commands::save_preferences,
+            commands::desktop_status,
+            commands::set_paused,
+            commands::sync_all,
+            commands::show_main,
+            commands::quit,
+            commands::fit_tray,
+            commands::hide_tray,
+            commands::open_log_folder,
+            commands::diagnostics,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Binbo");
@@ -96,28 +125,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     });
 
     async_runtime::spawn(supervisor);
-    forward_status(app.handle().clone(), &engine);
     let sync = Service::new(db.clone(), engine.clone(), data)?;
-    app.manage(App::new(db, engine, sync));
+    let shortcut = desktop::register_shortcut(app.handle());
+    app.manage(App::new(db, engine, sync, shortcut));
+
+    let arguments: Vec<String> = std::env::args().collect();
+    desktop::start(app.handle(), started_in_background(&arguments))?;
     Ok(())
 }
 
-fn forward_status(handle: AppHandle, engine: &Engine) {
-    let mut state = engine.subscribe();
-    async_runtime::spawn(async move {
-        while state.changed().await.is_ok() {
-            let status = state.borrow_and_update().status.clone();
-            if let Err(error) = handle.emit(ENGINE_EVENT, status) {
-                log::warn!("could not report engine status: {error}");
-            }
-        }
-    });
-}
-
-fn focus(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+fn started_in_background(arguments: &[String]) -> bool {
+    arguments
+        .iter()
+        .any(|argument| argument == platform::BACKGROUND_ARGUMENT)
 }

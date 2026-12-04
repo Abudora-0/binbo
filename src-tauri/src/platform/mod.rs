@@ -1,5 +1,5 @@
 //! Everything that differs between operating systems lives here.
-//! Autostart, mounting and tray behaviour join this trait in later milestones.
+//! Mounting joins this trait in a later milestone.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +10,13 @@ use crate::error::Result;
 #[cfg(windows)]
 mod windows;
 
+/// Given to the copy started at sign-in, which stays in the tray.
+pub const BACKGROUND_ARGUMENT: &str = "--background";
+
 pub trait Platform: Send + Sync {
+    /// Adds or removes this program from what starts when the user signs in.
+    fn set_autostart(&self, enabled: bool) -> Result<()>;
+
     /// File name of the bundled rclone binary next to our executable.
     fn rclone_file_name(&self) -> &'static str;
 

@@ -23,6 +23,8 @@ interface Props {
   pairs: Pair[] | null;
   loadError: string | null;
   ready: boolean;
+  paused: boolean;
+  onResume: () => void;
   onPairsChanged: () => Promise<unknown>;
 }
 
@@ -37,7 +39,7 @@ type View =
   | { name: "checking"; draft: Draft }
   | { name: "review"; draft: Draft; plan: Plan };
 
-export function SyncScreen({ accounts, storage, pairs, loadError, ready, onPairsChanged }: Props) {
+export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused, onResume, onPairsChanged }: Props) {
   const [view, setView] = useState<View>({ name: "list" });
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -191,6 +193,12 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, onPairs
       </div>
       <div className="accent-bar" />
       {(error ?? loadError) && <p className="error" role="alert">{error ?? loadError}</p>}
+      {paused && (
+        <div className="notice" role="status">
+          <span>Syncing is paused. Nothing will sync until you resume.</span>
+          <button onClick={onResume}>Resume</button>
+        </div>
+      )}
       {pairs?.length === 0 && (
         <p className="muted">A pair keeps one folder on this PC in step with one folder in a drive.</p>
       )}
@@ -201,6 +209,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, onPairs
             pair={pair}
             account={accountOf(pair.accountId)}
             ready={ready}
+            paused={paused}
             onSync={() => void preview(draftOf(pair), true, { name: "list" })}
             onPreview={() => void preview(draftOf(pair), false, { name: "list" })}
             onEdit={() => go({ name: "form", draft: draftOf(pair) })}

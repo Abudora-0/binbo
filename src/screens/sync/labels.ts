@@ -1,4 +1,4 @@
-import type { Mode, Outcome, Pair, SyncJob, SyncProgress } from "../../api/rclone";
+import type { Mode, Outcome, Pair, Schedule, SyncJob, SyncProgress } from "../../api/rclone";
 import { formatChanged, formatSize, plural } from "../../format";
 
 export const MODE_LABELS: Record<Mode, string> = {
@@ -7,6 +7,12 @@ export const MODE_LABELS: Record<Mode, string> = {
 };
 
 export const MODE_ARROWS: Record<Mode, string> = { one_way_up: "→", one_way_down: "←" };
+
+export const SCHEDULE_LABELS: Record<Schedule, string> = {
+  manual: "Manual only",
+  hourly: "Every hour",
+  daily: "Every day",
+};
 
 export const remoteLabel = (path: string) => `/${path}`;
 
@@ -23,10 +29,23 @@ export const OUTCOMES: Record<Outcome, { label: string; tone: "good" | "warn" | 
 };
 
 export function lastRunText(pair: Pair): string {
-  return pair.lastRunAt ? `Last run: ${formatChanged(pair.lastRunAt)}` : "Nothing has synced yet";
+  const last = pair.lastRunAt ? `Last run: ${formatChanged(pair.lastRunAt)}` : "Nothing has synced yet";
+  if (pair.schedule === "manual") return last;
+  const checks = pair.reviewedAt ? SCHEDULE_LABELS[pair.schedule].toLowerCase() : "after your review";
+  return `${last} · checks ${checks}`;
+}
+
+/** How far a run has got, when that is known. */
+export function percentDone(progress: SyncProgress): number | null {
+  if (!progress.totalBytes) return null;
+  return Math.min(100, Math.round((progress.bytes / progress.totalBytes) * 100));
 }
 
 export function progressText(progress: SyncProgress, mode: Mode): string {
+  if (progress.phase === "paused") {
+    const done = percentDone(progress);
+    return done === null ? "Waiting until you resume" : `Stopped at ${done}% until you resume`;
+  }
   if (progress.phase === "checking") return "Checking both folders again";
   if (progress.phase === "removing") return `Moving removed files to the ${trashName(mode)}`;
   if (progress.totalFiles === 0) return "Finishing up";

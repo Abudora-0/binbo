@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
+import type { ThemeChoice } from "./api/rclone";
 
 export type Theme = "light" | "dark";
 
-// Moves into app settings, with a System choice, in the settings milestone.
 const STORAGE_KEY = "binbo.theme";
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
-export function useTheme() {
-  const [chosen, setChosen] = useState(() => localStorage.getItem(STORAGE_KEY) as Theme | null);
+/** Applies the chosen theme to the page and says which one that came out as. */
+export function useTheme(choice: ThemeChoice | undefined): Theme {
+  // The last choice, so the window does not flash while preferences load.
+  const [remembered] = useState(() => localStorage.getItem(STORAGE_KEY) as ThemeChoice | null);
   const [systemDark, setSystemDark] = useState(darkQuery.matches);
 
   useEffect(() => {
@@ -16,17 +18,15 @@ export function useTheme() {
     return () => darkQuery.removeEventListener("change", follow);
   }, []);
 
-  const theme: Theme = chosen ?? (systemDark ? "dark" : "light");
+  const wanted = choice ?? remembered ?? "system";
+  const theme: Theme = wanted === "system" ? (systemDark ? "dark" : "light") : wanted;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => {
+    if (choice) localStorage.setItem(STORAGE_KEY, choice);
+  }, [choice]);
 
-  const toggle = () => {
-    const next: Theme = theme === "dark" ? "light" : "dark";
-    localStorage.setItem(STORAGE_KEY, next);
-    setChosen(next);
-  };
-
-  return { theme, toggle };
+  return theme;
 }

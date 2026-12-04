@@ -14,7 +14,7 @@ use binbo_lib::{
     rclone::engine::Engine,
     sync::{
         plan::{self, Action, Confirm, Plan},
-        run::{Progress, Report, Run},
+        run::{Approval, Control, Phase, Progress, Report, Run},
         Mode, Outcome, Schedule, Settings,
     },
 };
@@ -59,19 +59,34 @@ impl Fixture {
     }
 
     async fn run(&self, reviewed: &Plan) -> Report {
+        self.run_approved(&Approval::Reviewed(reviewed.clone()))
+            .await
+    }
+
+    async fn run_approved(&self, approval: &Approval) -> Report {
         let (progress, _seen) = watch::channel(Progress::default());
-        let (_keep, cancel) = watch::channel(false);
+        let (_keep_cancel, cancel) = watch::channel(false);
+        let (_keep_paused, paused) = watch::channel(false);
+        self.start(approval)
+            .execute(&progress, Control { cancel, paused })
+            .await
+    }
+
+    fn start<'a>(&'a self, approval: &'a Approval) -> Run<'a> {
         Run {
             engine: &self.engine,
             drive: &self.drive,
             settings: &self.settings,
-            reviewed,
+            approval,
             transfers: 4,
         }
-        .execute(&progress, cancel)
-        .await
     }
 }
+
+const SCHEDULED: Approval = Approval::Unreviewed {
+    limit_percent: 20,
+    replace_local: false,
+};
 
 fn put(folder: &Path, name: &str, text: &str, age_days: u64) {
     let path = folder.join(name);
@@ -199,19 +214,75 @@ async fn cancelling_changes_nothing() {
     let reviewed = fixture.plan().await;
 
     let (progress, _seen) = watch::channel(Progress::default());
-    let (_keep, cancel) = watch::channel(true);
-    let report = Run {
-        engine: &fixture.engine,
-        drive: &fixture.drive,
-        settings: &fixture.settings,
-        reviewed: &reviewed,
-        transfers: 4,
-    }
-    .execute(&progress, cancel)
-    .await;
+    let (_keep_cancel, cancel) = watch::channel(true);
+    let (_keep_paused, paused) = watch::channel(false);
+    let report = fixture
+        .start(&Approval::Reviewed(reviewed))
+        .execute(&progress, Control { cancel, paused })
+        .await;
 
     assert_eq!(report.status, Outcome::Cancelled);
     assert!(drive.join("gone.txt").exists());
+}
+
+#[tokio::test]
+async fn waits_while_paused_then_carries_on() {
+    let fixture = fixture(Mode::OneWayUp).await;
+    let drive = fixture.remote.path().join("Pair");
+    everyday_changes(fixture.local.path(), &drive);
+    let approval = Approval::Reviewed(fixture.plan().await);
+
+    let (progress, mut seen) = watch::channel(Progress::default());
+    let (_keep_cancel, cancel) = watch::channel(false);
+    let (pause, paused) = watch::channel(true);
+    let run = fixture.start(&approval);
+    let resume = async {
+        seen.wait_for(|progress| progress.phase == Phase::Paused)
+            .await
+            .unwrap();
+        assert!(
+            drive.join("gone.txt").exists(),
+            "a paused run changed something"
+        );
+        pause.send_replace(false);
+    };
+    let (report, ()) = tokio::join!(run.execute(&progress, Control { cancel, paused }), resume);
+
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert!(!drive.join("gone.txt").exists());
+}
+
+#[tokio::test]
+async fn an_unattended_run_copies_but_never_removes() {
+    let fixture = fixture(Mode::OneWayUp).await;
+    let drive = fixture.remote.path().join("Pair");
+    everyday_changes(fixture.local.path(), &drive);
+
+    let report = fixture.run_approved(&SCHEDULED).await;
+    assert_eq!(report.status, Outcome::Review);
+    assert!(drive.join("gone.txt").exists());
+    assert!(!drive.join("sub").exists());
+
+    fs::remove_file(drive.join("gone.txt")).unwrap();
+    let report = fixture.run_approved(&SCHEDULED).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!((report.files_added, report.files_updated), (1, 1));
+}
+
+#[tokio::test]
+async fn an_unattended_down_sync_never_replaces_a_local_file() {
+    let fixture = fixture(Mode::OneWayDown).await;
+    let drive = fixture.remote.path().join("Pair");
+    put(&drive, "notes.txt", "the drive text", 0);
+    put(fixture.local.path(), "notes.txt", "edited here", 3);
+
+    let report = fixture.run_approved(&SCHEDULED).await;
+
+    assert_eq!(report.status, Outcome::Review);
+    assert_eq!(
+        fs::read_to_string(fixture.local.path().join("notes.txt")).unwrap(),
+        "edited here"
+    );
 }
 
 /// Leaves a few small files in the real Recycle Bin, so it only runs on request:

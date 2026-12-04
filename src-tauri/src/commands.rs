@@ -5,36 +5,43 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use tauri::{AppHandle, State};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Notify;
 
 use crate::{
     accounts,
     db::{Account, Db},
+    desktop, diagnostics,
     drive::{self, Item, Progress, Root, Storage, Transfer},
     error::{Error, Result},
     google,
+    preferences::Preferences,
     rclone::{
         client::{Client, Entry},
         engine::{Engine, Status},
     },
     sync::{Job, Pair, PairView, PlanView, Service, Settings},
+    tray,
 };
 
 pub struct App {
     pub db: Arc<Db>,
     pub engine: Engine,
-    sync: Service,
+    pub sync: Service,
+    /// Whether the global shortcut could be claimed.
+    shortcut: bool,
     sign_in: Mutex<Option<Arc<Notify>>>,
 }
 
 impl App {
-    pub fn new(db: Arc<Db>, engine: Engine, sync: Service) -> Self {
+    pub fn new(db: Arc<Db>, engine: Engine, sync: Service, shortcut: bool) -> Self {
         Self {
             db,
             engine,
             sync,
+            shortcut,
             sign_in: Mutex::new(None),
         }
     }
@@ -144,7 +151,10 @@ pub async fn remove_account(app: State<'_, App>, account_id: i64) -> Result<()> 
         ));
     }
     let client = app.engine.client()?;
-    accounts::remove(&app.db, &client, account_id).await
+    accounts::remove(&app.db, &client, account_id).await?;
+    // Its pairs went with it.
+    app.sync.changed();
+    Ok(())
 }
 
 #[tauri::command]
@@ -277,6 +287,81 @@ pub fn cancel_sync(app: State<'_, App>, pair_id: i64) {
 #[tauri::command]
 pub fn pair_history(app: State<'_, App>, pair_id: i64) -> Result<Vec<Job>> {
     app.sync.history(pair_id)
+}
+
+#[tauri::command]
+pub fn preferences(app: State<'_, App>) -> Result<Preferences> {
+    Preferences::load(&app.db)
+}
+
+#[tauri::command]
+pub fn save_preferences(handle: AppHandle, preferences: Preferences) -> Result<()> {
+    desktop::change_preferences(&handle, &preferences)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopStatus {
+    paused: bool,
+    shortcut: bool,
+}
+
+#[tauri::command]
+pub fn desktop_status(app: State<'_, App>) -> DesktopStatus {
+    DesktopStatus {
+        paused: app.sync.paused(),
+        shortcut: app.shortcut,
+    }
+}
+
+#[tauri::command]
+pub fn set_paused(app: State<'_, App>, paused: bool) -> Result<()> {
+    app.sync.set_paused(paused)
+}
+
+#[tauri::command]
+pub async fn sync_all(app: State<'_, App>) -> Result<()> {
+    app.sync.sync_all().await
+}
+
+#[tauri::command]
+pub fn show_main(handle: AppHandle, section: Option<String>) {
+    match section {
+        Some(section) => desktop::show_section(&handle, &section),
+        None => desktop::show_main(&handle),
+    }
+}
+
+#[tauri::command]
+pub fn quit(handle: AppHandle) {
+    handle.exit(0);
+}
+
+#[tauri::command]
+pub fn fit_tray(handle: AppHandle, height: f64) {
+    tray::fit(&handle, height);
+}
+
+#[tauri::command]
+pub fn hide_tray(handle: AppHandle) {
+    tray::hide(&handle);
+}
+
+#[tauri::command]
+pub fn open_log_folder(handle: AppHandle) -> Result<()> {
+    let folder = handle
+        .path()
+        .app_log_dir()
+        .map_err(|error| Error::Invalid(format!("Could not find the logs: {error}")))?;
+    handle
+        .opener()
+        .open_path(folder.display().to_string(), None::<&str>)
+        .map_err(|error| Error::Invalid(format!("Could not open the log folder: {error}")))
+}
+
+#[tauri::command]
+pub fn diagnostics(handle: AppHandle, app: State<'_, App>) -> Result<String> {
+    diagnostics::report(&app, &handle.package_info().version.to_string())
 }
 
 #[tauri::command]

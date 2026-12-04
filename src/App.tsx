@@ -1,19 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
-import { googleClient, listAccounts, type Account, type GoogleClient } from "./api/rclone";
+import {
+  googleClient,
+  listAccounts,
+  onNavigate,
+  setPaused,
+  type Account,
+  type GoogleClient,
+} from "./api/rclone";
 import { DriveTabs } from "./components/DriveTabs";
 import { EngineNotice } from "./components/EngineNotice";
 import { Header, type Section } from "./components/Header";
 import { Browser } from "./screens/browser/Browser";
 import { DrivesScreen } from "./screens/DrivesScreen";
+import { SettingsScreen } from "./screens/settings/SettingsScreen";
 import { SyncScreen } from "./screens/sync/SyncScreen";
 import { useTheme } from "./theme";
+import { useDesktop } from "./useDesktop";
 import { useEngine } from "./useEngine";
 import { usePairs } from "./usePairs";
+import { usePreferences } from "./usePreferences";
 import { totalText, useStorage } from "./useStorage";
+import { useSubscription } from "./useSubscription";
 import { useTransfers } from "./useTransfers";
 
 export function App() {
-  const { theme, toggle } = useTheme();
+  const settings = usePreferences();
+  const theme = useTheme(settings.preferences?.theme);
+  const desktop = useDesktop();
   const engine = useEngine();
   const ready = engine.state === "ready";
 
@@ -54,7 +67,7 @@ export function App() {
   }, [loadClient, loadAccounts]);
 
   const active = accounts?.find((account) => account.id === activeId) ?? accounts?.[0];
-  const shown: Section = active ? section : "drives";
+  const shown: Section = active || section === "settings" ? section : "drives";
 
   const openDrive = (id: number) => {
     setActiveId(id);
@@ -65,13 +78,17 @@ export function App() {
     // "Sync pairs" in the header leads back to the list, even from a form or review.
     if (next === "sync") setSyncVisit((n) => n + 1);
   };
+  useSubscription(onNavigate, (next) => openSection(next as Section));
+  const resume = () => void setPaused(false).catch((reason) => setError(String(reason)));
 
   return (
     <div className="app">
       <Header
         theme={theme}
-        onToggleTheme={toggle}
-        nav={active && accounts ? { summary: totalText(accounts, storage), section: shown, onSection: openSection } : null}
+        onToggleTheme={() => void settings.change({ theme: theme === "dark" ? "light" : "dark" })}
+        section={shown}
+        onSection={openSection}
+        summary={active && accounts ? totalText(accounts, storage) : null}
       />
       <EngineNotice status={engine} />
       {error && <p className="error" role="alert">{error}</p>}
@@ -96,7 +113,22 @@ export function App() {
           pairs={sync.pairs}
           loadError={sync.error}
           ready={ready}
+          paused={desktop.paused}
+          onResume={resume}
           onPairsChanged={sync.reload}
+        />
+      )}
+
+      {accounts && client && settings.preferences && shown === "settings" && (
+        <SettingsScreen
+          preferences={settings.preferences}
+          error={settings.error}
+          onChange={(changes) => void settings.change(changes)}
+          client={client}
+          connected={accounts.length > 0}
+          onClientSaved={loadClient}
+          engine={engine}
+          shortcut={desktop.shortcut}
         />
       )}
 
