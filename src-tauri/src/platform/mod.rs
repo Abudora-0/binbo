@@ -22,6 +22,9 @@ pub trait Platform: Send + Sync {
     /// so the password never appears on a command line.
     fn echo_env_command(&self, variable: &str) -> String;
 
+    /// Makes a name from elsewhere safe to create on this file system.
+    fn local_file_name(&self, name: &str) -> String;
+
     fn read_secret(&self, key: &str) -> Result<Option<String>>;
     fn write_secret(&self, key: &str, value: &str) -> Result<()>;
 }

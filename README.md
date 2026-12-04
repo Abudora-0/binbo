@@ -33,6 +33,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 |---|---|
 | `src/` | React UI. `src/api/rclone.ts` is its only route to the backend. |
 | `src-tauri/src/rclone/` | Starting, supervising and calling `rclone rcd` |
+| `src-tauri/src/drive.rs` | File operations on one account, including the no-overwrite checks |
 | `src-tauri/src/platform/` | Everything specific to one operating system |
 
 ## Where data lives

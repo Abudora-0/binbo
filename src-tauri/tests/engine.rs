@@ -1,52 +1,17 @@
 //! Drives a real rclone process. Run `pnpm sidecar` first.
 
-use std::{path::PathBuf, time::Duration};
+mod common;
 
-use binbo_lib::rclone::engine::{Engine, Launch, Status};
+use binbo_lib::rclone::engine::Status;
+use common::{ready, sidecar, wait_for};
 use serde_json::json;
-use tokio::time::timeout;
-
-fn sidecar() -> PathBuf {
-    let name = "rclone-x86_64-pc-windows-msvc.exe";
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("binaries")
-        .join(name);
-    assert!(path.exists(), "missing {name}, run `pnpm sidecar`");
-    path
-}
-
-fn start(config: PathBuf) -> Engine {
-    let (engine, supervisor) = Engine::new(Launch {
-        binary: sidecar(),
-        config,
-        password: Box::new(|| Ok("0123456789abcdef".into())),
-    });
-    tokio::spawn(supervisor);
-    engine
-}
-
-async fn wait_for(engine: &Engine, wanted: impl Fn(&Status) -> bool) -> Status {
-    let mut state = engine.subscribe();
-    let found = timeout(
-        Duration::from_secs(30),
-        state.wait_for(|s| wanted(&s.status)),
-    )
-    .await
-    .expect("engine did not reach the expected state")
-    .expect("supervisor ended");
-    found.status.clone()
-}
-
-fn ready(status: &Status) -> bool {
-    matches!(status, Status::Ready { .. })
-}
 
 #[tokio::test]
 async fn serves_requests_with_an_encrypted_config() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("hello.txt"), "hi").unwrap();
     let config = folder.path().join("conf").join("rclone.conf");
-    let engine = start(config.clone());
+    let engine = common::start(sidecar(), config.clone());
     wait_for(&engine, ready).await;
 
     let client = engine.client().unwrap();
@@ -82,7 +47,7 @@ async fn serves_requests_with_an_encrypted_config() {
 #[tokio::test]
 async fn replaces_a_process_that_dies() {
     let folder = tempfile::tempdir().unwrap();
-    let engine = start(folder.path().join("rclone.conf"));
+    let engine = common::start(sidecar(), folder.path().join("rclone.conf"));
     wait_for(&engine, ready).await;
 
     // Quitting behind the supervisor's back looks like a crash to it.
@@ -109,12 +74,10 @@ async fn replaces_a_process_that_dies() {
 #[tokio::test]
 async fn gives_up_after_repeated_failures() {
     let folder = tempfile::tempdir().unwrap();
-    let (engine, supervisor) = Engine::new(Launch {
-        binary: folder.path().join("does-not-exist.exe"),
-        config: folder.path().join("rclone.conf"),
-        password: Box::new(|| Ok("0123456789abcdef".into())),
-    });
-    tokio::spawn(supervisor);
+    let engine = common::start(
+        folder.path().join("does-not-exist.exe"),
+        folder.path().join("rclone.conf"),
+    );
 
     wait_for(&engine, |status| matches!(status, Status::Failed { .. })).await;
     engine.shutdown().await;

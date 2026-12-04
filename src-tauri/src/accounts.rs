@@ -28,7 +28,7 @@ pub async fn connect(
     display_name: &str,
     cancel: &Notify,
 ) -> Result<Account> {
-    let name = validate_name(db, display_name)?;
+    let name = validate_name(db, display_name, None)?;
     let remote = format!("gd_{}", random::hex::<4>()?);
 
     let result = match authorize(client, &remote, google, cancel).await {
@@ -91,7 +91,26 @@ async fn authorize(
     Ok(())
 }
 
-fn validate_name<'a>(db: &Db, name: &'a str) -> Result<&'a str> {
+pub fn find(db: &Db, id: i64) -> Result<Account> {
+    db.account(id)?
+        .ok_or_else(|| Error::Invalid("That account no longer exists.".into()))
+}
+
+pub fn rename(db: &Db, id: i64, display_name: &str) -> Result<()> {
+    find(db, id)?;
+    let name = validate_name(db, display_name, Some(id))?;
+    db.rename_account(id, name)
+}
+
+/// Forgets the account on this PC. Nothing in Drive is touched.
+pub async fn remove(db: &Db, client: &Client, id: i64) -> Result<()> {
+    let account = find(db, id)?;
+    // The token goes first: if that fails, the account stays visible and can be retried.
+    client.delete_remote(&account.rclone_remote_name).await?;
+    db.delete_account(id)
+}
+
+fn validate_name<'a>(db: &Db, name: &'a str, renaming: Option<i64>) -> Result<&'a str> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::Invalid("Give the account a name.".into()));
@@ -101,7 +120,7 @@ fn validate_name<'a>(db: &Db, name: &'a str) -> Result<&'a str> {
             "Keep the name under {MAX_NAME_LENGTH} characters."
         )));
     }
-    if db.account_name_taken(name)? {
+    if db.account_name_taken(name, renaming)? {
         return Err(Error::Invalid(format!(
             "You already have an account called {name}."
         )));

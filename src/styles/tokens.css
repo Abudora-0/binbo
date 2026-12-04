@@ -47,6 +47,23 @@
   --logo-body: #2f6fdb;
   --logo-rim: #1f3a8a;
 
+  --file-folder: #f2b705;
+  --file-folder-glyph: #2b2100;
+  --file-document: #2f6fdb;
+  --file-document-glyph: #ffffff;
+  --file-spreadsheet: #1f7a45;
+  --file-spreadsheet-glyph: #ffffff;
+  --file-pdf: #1f3a8a;
+  --file-pdf-glyph: #ffffff;
+  --file-archive: #c98a00;
+  --file-archive-glyph: #2b1a00;
+  --file-video: #1e8fa8;
+  --file-video-glyph: #ffffff;
+  --file-design: #6fa21a;
+  --file-design-glyph: #ffffff;
+  --file-other: #b3b27f;
+  --file-other-glyph: #ffffff;
+
   --shadow: 0 18px 40px -26px rgba(20, 33, 61, 0.45);
   --mono: ui-monospace, Consolas, monospace;
   --serif: "Young Serif", Georgia, serif;
@@ -100,6 +117,16 @@
   --logo-file-right: #b9d3fa;
   --logo-body: #6fa1f5;
   --logo-rim: #4a73d8;
+
+  --file-folder: #f5c531;
+  --file-document: #6fa1f5;
+  --file-document-glyph: #0a1530;
+  --file-spreadsheet: #5fcb8a;
+  --file-spreadsheet-glyph: #08210f;
+  --file-pdf: #7c97f0;
+  --file-pdf-glyph: #0a1230;
+  --file-archive: #e0a81b;
+  --file-other: #41567f;
 
   --shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.7);
 }

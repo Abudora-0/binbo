@@ -93,12 +93,27 @@ impl Db {
             .optional()?)
     }
 
-    pub fn account_name_taken(&self, name: &str) -> Result<bool> {
+    /// `except` skips the account being renamed, so it can change only its letter case.
+    pub fn account_name_taken(&self, name: &str, except: Option<i64>) -> Result<bool> {
         Ok(self.lock().query_row(
-            "SELECT EXISTS (SELECT 1 FROM accounts WHERE display_name = ?1)",
-            [name],
+            "SELECT EXISTS (SELECT 1 FROM accounts WHERE display_name = ?1 AND id IS NOT ?2)",
+            params![name, except],
             |row| row.get(0),
         )?)
+    }
+
+    pub fn rename_account(&self, id: i64, name: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET display_name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_account(&self, id: i64) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     pub fn insert_account(&self, name: &str, remote: &str, provider: &str) -> Result<Account> {
@@ -172,8 +187,22 @@ mod tests {
     fn account_names_are_unique_ignoring_case() {
         let db = db();
         db.insert_account("Personal", "gd_a", "gdrive").unwrap();
-        assert!(db.account_name_taken("personal").unwrap());
+        assert!(db.account_name_taken("personal", None).unwrap());
         assert!(db.insert_account("PERSONAL", "gd_b", "gdrive").is_err());
+    }
+
+    #[test]
+    fn an_account_can_be_renamed_and_removed() {
+        let db = db();
+        let account = db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        assert!(!db.account_name_taken("PERSONAL", Some(account.id)).unwrap());
+        db.rename_account(account.id, "PERSONAL").unwrap();
+        assert_eq!(
+            db.account(account.id).unwrap().unwrap().display_name,
+            "PERSONAL"
+        );
+        db.delete_account(account.id).unwrap();
+        assert!(db.accounts().unwrap().is_empty());
     }
 
     #[test]

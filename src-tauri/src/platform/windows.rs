@@ -44,6 +44,22 @@ impl Platform for Windows {
         format!("cmd /c echo %{variable}%")
     }
 
+    fn local_file_name(&self, name: &str) -> String {
+        let cleaned: String = name
+            .chars()
+            .map(|c| match c {
+                '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+                c if c.is_control() => '_',
+                c => c,
+            })
+            .collect();
+        // Windows silently drops trailing dots and spaces.
+        match cleaned.trim_end_matches(['.', ' ']) {
+            "" => "_".into(),
+            trimmed => trimmed.into(),
+        }
+    }
+
     fn read_secret(&self, key: &str) -> Result<Option<String>> {
         match entry(key)?.get_password() {
             Ok(value) => Ok(Some(value)),

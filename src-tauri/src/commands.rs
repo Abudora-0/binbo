@@ -1,17 +1,22 @@
 //! The whole surface the webview can call. rclone's credentials never reach it.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
 
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Notify;
 
 use crate::{
     accounts,
     db::{Account, Db},
+    drive::{self, Item, Progress, Root, Storage, Transfer},
     error::{Error, Result},
     google,
     rclone::{
-        client::Entry,
+        client::{Client, Entry},
         engine::{Engine, Status},
     },
 };
@@ -44,6 +49,13 @@ impl App {
         let cancel = Arc::new(Notify::new());
         *pending = Some(cancel.clone());
         Ok(SignIn { app: self, cancel })
+    }
+
+    /// The engine connection and rclone filesystems for one account.
+    fn drive(&self, account_id: i64) -> Result<(Client, Root)> {
+        let account = accounts::find(&self.db, account_id)?;
+        let root = Root::google(&account.rclone_remote_name);
+        Ok((self.engine.client()?, root))
     }
 }
 
@@ -117,11 +129,114 @@ pub fn sign_in_link(app: State<'_, App>) -> Option<String> {
 }
 
 #[tauri::command]
+pub fn rename_account(app: State<'_, App>, account_id: i64, name: String) -> Result<()> {
+    accounts::rename(&app.db, account_id, &name)
+}
+
+#[tauri::command]
+pub async fn remove_account(app: State<'_, App>, account_id: i64) -> Result<()> {
+    let client = app.engine.client()?;
+    accounts::remove(&app.db, &client, account_id).await
+}
+
+#[tauri::command]
+pub async fn account_storage(app: State<'_, App>, account_id: i64) -> Result<Storage> {
+    let (client, root) = app.drive(account_id)?;
+    drive::storage(&client, &root).await
+}
+
+#[tauri::command]
 pub async fn list_folder(app: State<'_, App>, account_id: i64, path: String) -> Result<Vec<Entry>> {
-    let account = app
-        .db
-        .account(account_id)?
-        .ok_or_else(|| Error::Invalid("That account no longer exists.".into()))?;
-    let fs = format!("{}:", account.rclone_remote_name);
-    app.engine.client()?.list(&fs, &path).await
+    let (client, root) = app.drive(account_id)?;
+    drive::list(&client, &root, &path).await
+}
+
+#[tauri::command]
+pub async fn create_folder(
+    app: State<'_, App>,
+    account_id: i64,
+    parent: String,
+    name: String,
+) -> Result<()> {
+    let (client, root) = app.drive(account_id)?;
+    drive::create_folder(&client, &root, &parent, &name).await
+}
+
+#[tauri::command]
+pub async fn rename_item(
+    app: State<'_, App>,
+    account_id: i64,
+    item: Item,
+    new_name: String,
+) -> Result<()> {
+    let (client, root) = app.drive(account_id)?;
+    drive::rename(&client, &root, &item, &new_name).await
+}
+
+#[tauri::command]
+pub async fn move_item(
+    app: State<'_, App>,
+    account_id: i64,
+    item: Item,
+    new_parent: String,
+) -> Result<()> {
+    let (client, root) = app.drive(account_id)?;
+    drive::move_to(&client, &root, &item, &new_parent).await
+}
+
+#[tauri::command]
+pub async fn trash_item(app: State<'_, App>, account_id: i64, item: Item) -> Result<()> {
+    let (client, root) = app.drive(account_id)?;
+    drive::trash(&client, &root, &item).await
+}
+
+#[tauri::command]
+pub async fn upload_file(
+    app: State<'_, App>,
+    account_id: i64,
+    parent: String,
+    source: PathBuf,
+) -> Result<Transfer> {
+    let (client, root) = app.drive(account_id)?;
+    drive::upload(&client, &root, &parent, &source).await
+}
+
+#[tauri::command]
+pub async fn download_item(
+    app: State<'_, App>,
+    account_id: i64,
+    item: Item,
+    destination: PathBuf,
+) -> Result<Transfer> {
+    let (client, root) = app.drive(account_id)?;
+    drive::download(&client, &root, &item, &destination).await
+}
+
+#[tauri::command]
+pub async fn transfer_progress(app: State<'_, App>, job: u64) -> Result<Progress> {
+    drive::progress(&app.engine.client()?, job).await
+}
+
+#[tauri::command]
+pub async fn cancel_transfer(app: State<'_, App>, job: u64) -> Result<()> {
+    app.engine.client()?.stop_job(job).await
+}
+
+#[tauri::command]
+pub fn open_in_browser(handle: AppHandle, file_id: String) -> Result<()> {
+    // Only a bare id goes into the address, never something that could change it.
+    let valid = !file_id.is_empty()
+        && file_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !valid {
+        return Err(Error::Invalid("That file has no Drive link.".into()));
+    }
+    handle
+        .opener()
+        .open_url(
+            format!("https://drive.google.com/open?id={file_id}"),
+            None::<&str>,
+        )
+        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
 }

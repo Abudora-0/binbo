@@ -25,6 +25,8 @@ export interface Account {
 }
 
 export interface Entry {
+  /** The Drive file id. */
+  id: string | null;
   path: string;
   name: string;
   /** -1 when Drive reports no size, as for Google-native files. */
@@ -32,6 +34,34 @@ export interface Entry {
   mimeType: string;
   modTime: string;
   isDir: boolean;
+}
+
+export interface Item {
+  /** Folder holding the item, empty for the root. */
+  parent: string;
+  name: string;
+  isDir: boolean;
+}
+
+/** Values are null for accounts without a storage limit. */
+export interface Storage {
+  total: number | null;
+  used: number | null;
+  free: number | null;
+}
+
+export interface Transfer {
+  job: number;
+  /** The name at the destination, numbered if the original was taken. */
+  name: string;
+}
+
+export interface Progress {
+  finished: boolean;
+  success: boolean;
+  error: string;
+  bytes: number;
+  totalBytes: number;
 }
 
 export const engineStatus = () => invoke<EngineStatus>("engine_status");
@@ -55,5 +85,38 @@ export const cancelSignIn = () => invoke<void>("cancel_sign_in");
 
 export const signInLink = () => invoke<string | null>("sign_in_link");
 
+export const renameAccount = (accountId: number, name: string) =>
+  invoke<void>("rename_account", { accountId, name });
+
+export const removeAccount = (accountId: number) => invoke<void>("remove_account", { accountId });
+
+export const accountStorage = (accountId: number) =>
+  invoke<Storage>("account_storage", { accountId });
+
 export const listFolder = (accountId: number, path = "") =>
   invoke<Entry[]>("list_folder", { accountId, path });
+
+export const createFolder = (accountId: number, parent: string, name: string) =>
+  invoke<void>("create_folder", { accountId, parent, name });
+
+export const renameItem = (accountId: number, item: Item, newName: string) =>
+  invoke<void>("rename_item", { accountId, item, newName });
+
+export const moveItem = (accountId: number, item: Item, newParent: string) =>
+  invoke<void>("move_item", { accountId, item, newParent });
+
+export const trashItem = (accountId: number, item: Item) =>
+  invoke<void>("trash_item", { accountId, item });
+
+export const uploadFile = (accountId: number, parent: string, source: string) =>
+  invoke<Transfer>("upload_file", { accountId, parent, source });
+
+/** `destination` is the file to write, or for a folder, the local folder to copy into. */
+export const downloadItem = (accountId: number, item: Item, destination: string) =>
+  invoke<Transfer>("download_item", { accountId, item, destination });
+
+export const transferProgress = (job: number) => invoke<Progress>("transfer_progress", { job });
+
+export const cancelTransfer = (job: number) => invoke<void>("cancel_transfer", { job });
+
+export const openInBrowser = (fileId: string) => invoke<void>("open_in_browser", { fileId });

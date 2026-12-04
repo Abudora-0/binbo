@@ -1,0 +1,426 @@
+//! File operations on one drive.
+//!
+//! Drive allows several items with the same name while rclone addresses them by path,
+//! so every change first checks that its target is unambiguous and its destination free.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::{
+    error::{Error, Result},
+    platform,
+    rclone::client::{Client, Entry},
+};
+
+const MAX_NAME_LENGTH: usize = 255;
+
+/// The rclone filesystems used to reach one drive.
+pub struct Root {
+    fs: String,
+    /// Used for every removal, so nothing is ever deleted permanently.
+    trash_fs: String,
+    /// Used for folder downloads, which leave Google-native files out.
+    download_fs: String,
+}
+
+impl Root {
+    pub fn google(remote: &str) -> Self {
+        Self {
+            fs: format!("{remote}:"),
+            trash_fs: format!("{remote},use_trash=true:"),
+            download_fs: format!("{remote},skip_gdocs=true:"),
+        }
+    }
+
+    /// A plain folder standing in for a drive, for tests.
+    pub fn local(folder: &Path) -> Self {
+        let fs = folder.display().to_string();
+        Self {
+            trash_fs: fs.clone(),
+            download_fs: fs.clone(),
+            fs,
+        }
+    }
+}
+
+/// A file or folder as the browser knows it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    /// Folder holding the item, empty for the root.
+    pub parent: String,
+    pub name: String,
+    pub is_dir: bool,
+}
+
+impl Item {
+    fn path(&self) -> String {
+        join(&self.parent, &self.name)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Transfer {
+    pub job: u64,
+    /// The name used at the destination, which may have been numbered to avoid a clash.
+    pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub finished: bool,
+    pub success: bool,
+    pub error: String,
+    pub bytes: u64,
+    pub total_bytes: u64,
+}
+
+/// Fields are missing for accounts without a storage limit.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Storage {
+    pub total: Option<i64>,
+    pub used: Option<i64>,
+    pub free: Option<i64>,
+}
+
+pub async fn storage(client: &Client, root: &Root) -> Result<Storage> {
+    client
+        .call("operations/about", json!({ "fs": root.fs }))
+        .await
+}
+
+pub async fn list(client: &Client, root: &Root, path: &str) -> Result<Vec<Entry>> {
+    client.list(&root.fs, path).await
+}
+
+pub async fn create_folder(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
+    let name = validate_name(name)?;
+    expect_free(client, root, parent, name).await?;
+    run(
+        client,
+        "operations/mkdir",
+        json!({ "fs": root.fs, "remote": join(parent, name) }),
+    )
+    .await
+}
+
+pub async fn rename(client: &Client, root: &Root, item: &Item, new_name: &str) -> Result<()> {
+    let new_name = validate_name(new_name)?;
+    relocate(client, root, item, &item.parent, new_name).await
+}
+
+pub async fn move_to(client: &Client, root: &Root, item: &Item, new_parent: &str) -> Result<()> {
+    relocate(client, root, item, new_parent, &item.name).await
+}
+
+async fn relocate(
+    client: &Client,
+    root: &Root,
+    item: &Item,
+    parent: &str,
+    name: &str,
+) -> Result<()> {
+    expect_single(client, root, item).await?;
+    let from = item.path();
+    let to = join(parent, name);
+    if from == to {
+        return Ok(());
+    }
+    if item.is_dir && is_inside(parent, &from) {
+        return Err(Error::Invalid(
+            "A folder cannot be moved into itself.".into(),
+        ));
+    }
+    expect_free(client, root, parent, name).await?;
+
+    if item.is_dir {
+        run(
+            client,
+            "sync/move",
+            json!({
+                "srcFs": join_fs(&root.fs, &from),
+                "dstFs": join_fs(&root.fs, &to),
+                "createEmptySrcDirs": true,
+                "deleteEmptySrcDirs": true,
+            }),
+        )
+        .await
+    } else {
+        run(
+            client,
+            "operations/movefile",
+            json!({ "srcFs": root.fs, "srcRemote": from, "dstFs": root.fs, "dstRemote": to }),
+        )
+        .await
+    }
+}
+
+pub async fn trash(client: &Client, root: &Root, item: &Item) -> Result<()> {
+    expect_single(client, root, item).await?;
+    let method = if item.is_dir {
+        "operations/purge"
+    } else {
+        "operations/deletefile"
+    };
+    run(
+        client,
+        method,
+        json!({ "fs": root.trash_fs, "remote": item.path() }),
+    )
+    .await
+}
+
+/// Uploads one local file. An existing file is never replaced.
+pub async fn upload(client: &Client, root: &Root, parent: &str, source: &Path) -> Result<Transfer> {
+    let (Some(folder), Some(file_name)) = (source.parent(), source.file_name()) else {
+        return Err(Error::Invalid("Choose a file to upload.".into()));
+    };
+    if !source.is_file() {
+        return Err(Error::Invalid(format!(
+            "{} is not a file.",
+            source.display()
+        )));
+    }
+    let file_name = file_name.to_string_lossy();
+    let existing = client.list(&root.fs, parent).await?;
+    let name = unused_name(&file_name, |candidate| {
+        existing.iter().any(|entry| entry.name == candidate)
+    });
+
+    let job = client
+        .start_job(
+            "operations/copyfile",
+            json!({
+                "srcFs": folder.display().to_string(),
+                "srcRemote": file_name,
+                "dstFs": root.fs,
+                "dstRemote": join(parent, &name),
+                // Covers a file that appears between the listing and the upload.
+                "_config": { "IgnoreExisting": true },
+            }),
+        )
+        .await?;
+    Ok(Transfer { job, name })
+}
+
+/// For a file, `destination` is the path to write. For a folder, it is the local
+/// folder to put a copy in.
+pub async fn download(
+    client: &Client,
+    root: &Root,
+    item: &Item,
+    destination: &Path,
+) -> Result<Transfer> {
+    let entry = expect_single(client, root, item).await?;
+
+    if item.is_dir {
+        let wanted = platform::current().local_file_name(&item.name);
+        let name = unused_name(&wanted, |candidate| destination.join(candidate).exists());
+        let job = client
+            .start_job(
+                "sync/copy",
+                json!({
+                    "srcFs": join_fs(&root.download_fs, &item.path()),
+                    "dstFs": destination.join(&name).display().to_string(),
+                    "createEmptySrcDirs": true,
+                }),
+            )
+            .await?;
+        return Ok(Transfer { job, name });
+    }
+
+    if entry.size < 0 {
+        return Err(Error::Invalid(
+            "Google-native files open in your browser.".into(),
+        ));
+    }
+    let (Some(folder), Some(name)) = (destination.parent(), destination.file_name()) else {
+        return Err(Error::Invalid("Choose where to save the file.".into()));
+    };
+    let name = name.to_string_lossy().into_owned();
+    let job = client
+        .start_job(
+            "operations/copyfile",
+            json!({
+                "srcFs": root.fs,
+                "srcRemote": item.path(),
+                "dstFs": folder.display().to_string(),
+                "dstRemote": name,
+            }),
+        )
+        .await?;
+    Ok(Transfer { job, name })
+}
+
+pub async fn progress(client: &Client, job: u64) -> Result<Progress> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Stats {
+        #[serde(default)]
+        bytes: u64,
+        #[serde(default)]
+        total_bytes: u64,
+    }
+    let status = client.job_status(job).await?;
+    let stats: Stats = client
+        .call("core/stats", json!({ "group": format!("job/{job}") }))
+        .await?;
+    Ok(Progress {
+        finished: status.finished,
+        success: status.success,
+        error: status.error,
+        bytes: stats.bytes,
+        total_bytes: stats.total_bytes,
+    })
+}
+
+async fn run(client: &Client, method: &str, params: Value) -> Result<()> {
+    client.call::<Value>(method, params).await?;
+    Ok(())
+}
+
+async fn expect_single(client: &Client, root: &Root, item: &Item) -> Result<Entry> {
+    let entries = client.list(&root.fs, &item.parent).await?;
+    find_single(entries, item)
+}
+
+fn find_single(entries: Vec<Entry>, item: &Item) -> Result<Entry> {
+    let mut matches = entries
+        .into_iter()
+        .filter(|entry| entry.name == item.name && entry.is_dir == item.is_dir);
+    match (matches.next(), matches.next()) {
+        (Some(entry), None) => Ok(entry),
+        (None, _) => Err(Error::Invalid(format!(
+            "{} is no longer there. Refresh and try again.",
+            item.name
+        ))),
+        (Some(_), Some(_)) => Err(Error::Invalid(format!(
+            "Several items here are called {}. Rename them on drive.google.com first, \
+             so Binbo cannot pick the wrong one.",
+            item.name
+        ))),
+    }
+}
+
+async fn expect_free(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
+    let entries = client.list(&root.fs, parent).await?;
+    if entries.iter().any(|entry| entry.name == name) {
+        return Err(Error::Invalid(format!("{name} already exists there.")));
+    }
+    Ok(())
+}
+
+fn validate_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return Err(Error::Invalid("Enter a name.".into()));
+    }
+    if name.contains('/') {
+        return Err(Error::Invalid("A name cannot contain /.".into()));
+    }
+    if name.chars().count() > MAX_NAME_LENGTH {
+        return Err(Error::Invalid("That name is too long.".into()));
+    }
+    Ok(name)
+}
+
+/// `report.pdf` becomes `report (2).pdf`, and so on, until the name is free.
+fn unused_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_owned();
+    }
+    let (stem, extension) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    (2..)
+        .map(|number| format!("{stem} ({number}){extension}"))
+        .find(|candidate| !taken(candidate))
+        .expect("an unbounded range always yields a free name")
+}
+
+fn join(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+fn join_fs(fs: &str, path: &str) -> String {
+    if fs.ends_with(':') {
+        format!("{fs}{path}")
+    } else {
+        format!("{fs}/{path}")
+    }
+}
+
+fn is_inside(path: &str, folder: &str) -> bool {
+    path == folder
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, is_dir: bool) -> Entry {
+        Entry {
+            id: None,
+            path: name.into(),
+            name: name.into(),
+            size: 1,
+            mime_type: String::new(),
+            mod_time: String::new(),
+            is_dir,
+        }
+    }
+
+    fn item(name: &str) -> Item {
+        Item {
+            parent: String::new(),
+            name: name.into(),
+            is_dir: false,
+        }
+    }
+
+    #[test]
+    fn refuses_to_guess_between_duplicate_names() {
+        let twins = vec![entry("a.txt", false), entry("a.txt", false)];
+        assert!(find_single(twins, &item("a.txt")).is_err());
+    }
+
+    #[test]
+    fn tells_a_file_from_a_folder_with_the_same_name() {
+        let pair = vec![entry("a", true), entry("a", false)];
+        assert!(!find_single(pair, &item("a")).unwrap().is_dir);
+    }
+
+    #[test]
+    fn numbers_a_name_that_is_taken() {
+        let taken = ["report.pdf", "report (2).pdf", ".env", "notes"];
+        let free = |name| unused_name(name, |candidate| taken.contains(&candidate));
+        assert_eq!(free("report.pdf"), "report (3).pdf");
+        assert_eq!(free(".env"), ".env (2)");
+        assert_eq!(free("notes"), "notes (2)");
+        assert_eq!(free("new.txt"), "new.txt");
+    }
+
+    #[test]
+    fn knows_when_a_folder_is_inside_another() {
+        assert!(is_inside("a/b", "a"));
+        assert!(is_inside("a", "a"));
+        assert!(!is_inside("ab", "a"));
+        assert!(!is_inside("", "a"));
+    }
+
+    #[test]
+    fn google_removals_always_ask_for_the_trash() {
+        assert_eq!(Root::google("gd_1").trash_fs, "gd_1,use_trash=true:");
+    }
+}

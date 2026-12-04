@@ -19,6 +19,9 @@ pub struct Client {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all(deserialize = "PascalCase", serialize = "camelCase"))]
 pub struct Entry {
+    /// The Drive file id.
+    #[serde(rename(deserialize = "ID"), default)]
+    pub id: Option<String>,
     pub path: String,
     pub name: String,
     /// -1 when Drive reports no size, as for Google-native files.

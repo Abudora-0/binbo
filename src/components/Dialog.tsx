@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+
+interface Props {
+  title: string;
+  submitLabel: string;
+  tone?: "primary" | "trash";
+  canSubmit?: boolean;
+  /** The dialog closes when this resolves, and shows the error when it rejects. */
+  onSubmit: () => Promise<unknown>;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+export function Dialog({ title, submitLabel, tone = "primary", canSubmit = true, onSubmit, onClose, children }: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit();
+      onClose();
+    } catch (reason) {
+      setError(String(reason));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      className="dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <form onSubmit={submit}>
+        <h2>{title}</h2>
+        <div className="stack">{children}</div>
+        {error && <p className="error stack" role="alert">{error}</p>}
+        <div className="dialog-buttons">
+          <button type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className={tone} disabled={busy || !canSubmit}>
+            {busy ? "Working…" : submitLabel}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+interface NameProps {
+  title: string;
+  label: string;
+  submitLabel: string;
+  initial?: string;
+  /** Shown after the field, for an ending the user cannot change. */
+  suffix?: string;
+  onSubmit: (name: string) => Promise<unknown>;
+  onClose: () => void;
+}
+
+export function NameDialog({ title, label, submitLabel, initial = "", suffix, onSubmit, onClose }: NameProps) {
+  const [name, setName] = useState(initial);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // Runs after the dialog opens. Selects the name but not its extension.
+    const frame = requestAnimationFrame(() => {
+      const dot = initial.lastIndexOf(".");
+      input.current?.focus();
+      input.current?.setSelectionRange(0, dot > 0 ? dot : initial.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initial]);
+
+  return (
+    <Dialog
+      title={title}
+      submitLabel={submitLabel}
+      canSubmit={name.trim() !== ""}
+      onSubmit={() => onSubmit(name.trim())}
+      onClose={onClose}
+    >
+      <label className="field">
+        <span className="eyebrow">{label}</span>
+        <input ref={input} value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
+      </label>
+      {suffix && <p className="muted">Google keeps this as a {suffix} export.</p>}
+    </Dialog>
+  );
+}

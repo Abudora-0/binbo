@@ -1,6 +1,7 @@
 mod accounts;
 mod commands;
 mod db;
+pub mod drive;
 pub mod error;
 mod google;
 mod platform;
@@ -31,6 +32,8 @@ pub fn run() {
                 .level(log::LevelFilter::Info)
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::engine_status,
@@ -41,7 +44,19 @@ pub fn run() {
             commands::connect_account,
             commands::cancel_sign_in,
             commands::sign_in_link,
+            commands::rename_account,
+            commands::remove_account,
+            commands::account_storage,
             commands::list_folder,
+            commands::create_folder,
+            commands::rename_item,
+            commands::move_item,
+            commands::trash_item,
+            commands::upload_file,
+            commands::download_item,
+            commands::transfer_progress,
+            commands::cancel_transfer,
+            commands::open_in_browser,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Binbo");

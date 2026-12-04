@@ -211,26 +211,6 @@ input::-ms-reveal {
   gap: 12px;
 }
 
-.accounts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.account {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 18px 10px 14px;
-  border-radius: 14px;
-}
-
-.account[aria-pressed="true"] {
-  border: 2px solid var(--accent);
-  background: var(--row-selected);
-}
-
 .path {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -238,33 +218,424 @@ input::-ms-reveal {
   user-select: all;
 }
 
-.files {
-  width: 100%;
-  margin-top: 16px;
-  border-collapse: collapse;
-  table-layout: fixed;
+.strong {
+  color: var(--ink);
 }
 
-.files th {
-  padding: 0 8px 8px;
+button.link {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--accent-text);
+}
+
+button.link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+button.trash {
+  border-color: var(--warning-border);
+  background: var(--trash-bg);
+  color: var(--trash-ink);
+  font-weight: 700;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.meter,
+.tab-bar {
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--drive, var(--accent)) 25%, transparent);
+}
+
+.meter > span,
+.tab-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--drive, var(--accent));
+}
+
+/* Folder tabs */
+
+.workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+button.tab {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 150px;
+  padding: 14px 42px 14px 24px;
+  border: 0;
+  border-radius: 0;
+  background: var(--drive-tint);
+  color: var(--ink);
+  text-align: left;
+  clip-path: polygon(0 100%, 0 14px, 12px 0, calc(100% - 30px) 0, 100% 100%);
+}
+
+button.tab + button.tab {
+  margin-left: -16px;
+}
+
+button.tab[aria-pressed="true"] {
+  margin-bottom: -4px;
+  padding-bottom: 18px;
+  background: var(--drive);
+  color: var(--drive-on);
+}
+
+/* The clip path would cut off a focus ring. */
+button.tab:focus-visible .tab-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.tab-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tab-free {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.tab-bar {
+  height: 4px;
+  margin-top: 8px;
+}
+
+.tab[aria-pressed="true"] .tab-bar {
+  background: color-mix(in srgb, var(--drive-on) 33%, transparent);
+}
+
+.tab[aria-pressed="true"] .tab-bar > span {
+  background: var(--drive-on);
+}
+
+/* File browser */
+
+.panel.browser {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 30px;
+  border-top-width: 4px;
+  border-radius: 0 24px 24px 24px;
+}
+
+.browser-main {
+  flex: 999 1 520px;
+  min-width: 0;
+}
+
+.browser-title {
+  margin-top: 16px;
+  font-size: clamp(30px, 4vw, 42px);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--muted);
+}
+
+.crumbs button.link {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.crumbs button.link[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: 30px 34px minmax(0, 1fr) 110px 96px;
+  column-gap: 12px;
+  align-items: center;
+  padding: 7px 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.file-row[aria-selected="true"] {
+  border-radius: 10px;
+  background: var(--row-selected);
+}
+
+.file-head {
+  padding-block: 0 8px;
+  border-top: 0;
   color: var(--muted);
   font-size: 11px;
+  font-weight: 700;
   letter-spacing: 0.1em;
-  text-align: left;
   text-transform: uppercase;
 }
 
-.files td {
-  padding: 10px 8px;
-  border-top: 1px solid var(--rule);
+.file-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.file-icon {
+  display: flex;
+}
+
+button.file-name {
   overflow: hidden;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  font-size: 15px;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.files .number {
-  width: 120px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.file-size,
+.file-changed {
+  font-size: 13px;
   text-align: right;
+}
+
+.file-row:not(.file-head) .file-size,
+.file-row:not(.file-head) .file-changed {
+  color: var(--muted);
+}
+
+.file-foot {
+  padding: 12px 8px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 12.5px;
+}
+
+.selected {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.selected-card {
+  padding: 18px;
+  border: 1.5px dashed var(--rule2);
+  border-radius: 16px;
+}
+
+.selected-name {
+  margin: 8px 0 10px;
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.selected dl {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.selected dl div {
+  display: flex;
+  gap: 5px;
+}
+
+.selected dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.selected-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.selected-actions button {
+  padding: 11px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.selected-note {
+  font-size: 12.5px;
+}
+
+.pill.kind-folder,
+.pill.kind-archive {
+  background: var(--trash-bg);
+  color: var(--trash-ink);
+}
+
+.pill.kind-document,
+.pill.kind-pdf,
+.pill.kind-video {
+  background: var(--update-bg);
+  color: var(--update-ink);
+}
+
+.pill.kind-other {
+  background: var(--rule);
+  color: var(--ink);
+}
+
+.transfers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.transfer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+
+.transfer-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Drive manager */
+
+.drive-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin: 16px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.drive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--rule);
+  border-top: 5px solid var(--drive);
+  border-radius: 16px;
+}
+
+.drive-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.drive-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drive-buttons button {
+  flex: 1;
+  padding-inline: 8px;
+}
+
+/* Dialogs */
+
+.dialog {
+  width: min(460px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--rule);
+  border-top: 5px solid var(--bar, var(--accent));
+  border-radius: 6px 22px 22px 22px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.dialog::backdrop {
+  background: rgba(10, 21, 48, 0.55);
+}
+
+.dialog .stack {
+  align-items: stretch;
+}
+
+.dialog .field {
+  flex: none;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.folder-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.folder-picker button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  text-align: left;
 }

@@ -260,7 +260,8 @@ impl Process {
             .arg("--config")
             .arg(&launch.config)
             .args(["--rc-addr", "127.0.0.1:0"])
-            .args(["--ask-password=false", "--drive-use-trash=true"]);
+            .args(["--ask-password=false", "--drive-use-trash=true"])
+            .args(["--rc-job-expire-duration", "24h"]);
         // Settings from the user's own rclone setup must not leak into ours.
         for (name, _) in env::vars_os() {
             if name.to_string_lossy().starts_with("RCLONE_") {

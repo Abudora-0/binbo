@@ -1,0 +1,219 @@
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { useMemo, useState } from "react";
+import {
+  createFolder,
+  downloadItem,
+  moveItem,
+  openInBrowser,
+  renameItem,
+  trashItem,
+  uploadFile,
+  type Account,
+  type Entry,
+  type Item,
+} from "../../api/rclone";
+import { Dialog, NameDialog } from "../../components/Dialog";
+import { driveStyle } from "../../components/driveStyle";
+import { TransferList } from "../../components/TransferList";
+import { displayName, exportSuffix, joinPath, sortEntries } from "../../files";
+import { plural } from "../../format";
+import type { Transfers } from "../../useTransfers";
+import { FileTable } from "./FileTable";
+import { MoveDialog } from "./MoveDialog";
+import { SelectedPanel, type Action } from "./SelectedPanel";
+import { useFolder } from "./useFolder";
+import { useFolderCounts } from "./useFolderCounts";
+
+interface Props {
+  account: Account;
+  path: string;
+  /** Changes when something outside this screen altered the drive. */
+  revision: number;
+  transfers: Transfers;
+  onNavigate: (path: string) => void;
+  onChanged: () => void;
+}
+
+type Open = { dialog: "new-folder" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
+
+export function Browser({ account, path, revision, transfers, onNavigate, onChanged }: Props) {
+  const { entries, error, loading } = useFolder(account.id, path, revision);
+  const countOf = useFolderCounts(account.id, path, entries);
+  const rows = useMemo(
+    // Drive allows two items with one name, so rows are told apart by id.
+    () => sortEntries(entries ?? []).map((entry, index) => ({ key: entry.id ?? `${entry.name}:${index}`, entry })),
+    [entries],
+  );
+  const [focused, setFocused] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [dialog, setDialog] = useState<Open>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const selected = rows.find((row) => row.key === focused)?.entry ?? null;
+  const checkedCount = rows.filter((row) => checked.has(row.key)).length;
+  const segments = path.split("/").filter(Boolean);
+  const title = segments.at(-1) ?? account.displayName;
+  const itemOf = (entry: Entry): Item => ({ parent: path, name: entry.name, isDir: entry.isDir });
+
+  const openFolder = (entry: Entry) => entry.isDir && onNavigate(joinPath(path, entry.name));
+
+  async function attempt(work: () => Promise<unknown>) {
+    setProblem(null);
+    try {
+      await work();
+    } catch (reason) {
+      setProblem(String(reason));
+    }
+  }
+
+  const upload = () =>
+    attempt(async () => {
+      const picked = await open({ multiple: true, title: `Upload to ${title}` });
+      for (const source of picked ?? []) {
+        const { job, name } = await uploadFile(account.id, path, source);
+        transfers.add({ job, name, accountId: account.id, direction: "upload" });
+      }
+    });
+
+  const download = (entry: Entry) =>
+    attempt(async () => {
+      const destination = entry.isDir
+        ? await open({ directory: true, title: `Choose where to put ${entry.name}` })
+        : await save({ defaultPath: entry.name });
+      if (!destination) return;
+      const { job, name } = await downloadItem(account.id, itemOf(entry), destination);
+      transfers.add({ job, name, accountId: account.id, direction: "download" });
+    });
+
+  function act(action: Action) {
+    if (!selected) return;
+    if (action === "open") openFolder(selected);
+    else if (action === "download") void download(selected);
+    else if (action === "browser") void attempt(() => openInBrowser(selected.id!));
+    else setDialog({ dialog: action, entry: selected });
+  }
+
+  /** Runs a change and reloads, also after a failure that may have done part of it. */
+  async function change(work: Promise<unknown>) {
+    try {
+      await work;
+    } finally {
+      onChanged();
+    }
+  }
+
+  const toggle = (key: string) => {
+    const next = new Set(checked);
+    if (!next.delete(key)) next.add(key);
+    setChecked(next);
+    setFocused(key);
+  };
+
+  return (
+    <section className="panel browser" style={driveStyle(account.colorSlot)}>
+      <div className="browser-main">
+        <div className="split">
+          <nav className="crumbs" aria-label="Folder path">
+            {[account.displayName, ...segments].map((segment, depth) => (
+              <span key={depth}>
+                {depth > 0 && <span aria-hidden="true">/</span>}
+                <button
+                  className="link"
+                  aria-current={depth === segments.length ? "page" : undefined}
+                  onClick={() => onNavigate(segments.slice(0, depth).join("/"))}
+                >
+                  {segment}
+                </button>
+              </span>
+            ))}
+          </nav>
+          <div className="toolbar">
+            <button className="primary" onClick={upload}>Upload</button>
+            <button onClick={() => setDialog({ dialog: "new-folder" })}>New folder</button>
+            <button onClick={onChanged} disabled={loading}>Refresh</button>
+          </div>
+        </div>
+
+        <h1 className="browser-title">{title}</h1>
+        <div className="accent-bar" />
+        {problem && <p className="error" role="alert">{problem}</p>}
+        <TransferList transfers={transfers} />
+
+        {error && <p className="error" role="alert">{error}</p>}
+        {!entries && !error && <p className="muted" role="status">Loading…</p>}
+        {entries && (
+          <>
+            <FileTable
+              rows={rows}
+              focused={focused}
+              checked={checked}
+              countOf={countOf}
+              onFocus={setFocused}
+              onCheck={toggle}
+              onOpen={openFolder}
+            />
+            <p className="muted file-foot">
+              {checkedCount > 0
+                ? `${checkedCount} selected. Actions apply to the highlighted file today; bulk actions come with multi-select.`
+                : rows.length === 0
+                  ? "This folder is empty."
+                  : `${plural(rows.length, "item")} · Google-native files open in your browser`}
+            </p>
+          </>
+        )}
+      </div>
+
+      <SelectedPanel
+        entry={selected}
+        location={[account.displayName, ...segments].join(" / ")}
+        count={selected ? countOf(selected.name) : undefined}
+        onAction={act}
+      />
+
+      {dialog?.dialog === "new-folder" && (
+        <NameDialog
+          title="New folder"
+          label="Folder name"
+          submitLabel="Create"
+          onSubmit={(name) => change(createFolder(account.id, path, name))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.dialog === "rename" && (
+        <NameDialog
+          title="Rename"
+          label="New name"
+          submitLabel="Rename"
+          initial={displayName(dialog.entry)}
+          suffix={exportSuffix(dialog.entry) || undefined}
+          onSubmit={(name) => change(renameItem(account.id, itemOf(dialog.entry), name + exportSuffix(dialog.entry)))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.dialog === "move" && (
+        <MoveDialog
+          accountId={account.id}
+          driveName={account.displayName}
+          item={itemOf(dialog.entry)}
+          onMove={(destination) => change(moveItem(account.id, itemOf(dialog.entry), destination))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.dialog === "trash" && (
+        <Dialog
+          title="Move to Drive trash?"
+          submitLabel="Move to trash"
+          tone="trash"
+          onSubmit={() => change(trashItem(account.id, itemOf(dialog.entry)))}
+          onClose={() => setDialog(null)}
+        >
+          <p>
+            <strong>{displayName(dialog.entry)}</strong>
+            {dialog.entry.isDir ? " and everything inside it" : ""} will move to the Drive trash of {account.displayName}.
+          </p>
+          <p className="muted">You can restore it on drive.google.com.</p>
+        </Dialog>
+      )}
+    </section>
+  );
+}
