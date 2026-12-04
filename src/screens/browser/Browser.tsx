@@ -10,7 +10,6 @@ import {
   renameItem,
   trashItem,
   unmountDrive,
-  uploadFile,
   type Account,
   type Entry,
   type Item,
@@ -28,7 +27,7 @@ import { MountDialog, MountStrip } from "./Mounting";
 import { MoveDialog } from "./MoveDialog";
 import { SelectedPanel, type Action } from "./SelectedPanel";
 import { useFolder } from "./useFolder";
-import { useFolderCounts } from "./useFolderCounts";
+import { forgetCounts, useFolderCounts } from "./useFolderCounts";
 
 interface Props {
   account: Account;
@@ -39,13 +38,16 @@ interface Props {
   /** The folder pairs on this drive. */
   pairs: Pair[];
   mounts: Mounts;
+  /** Set once the user has moved between folders, so the keyboard keeps its place. */
+  takeFocus: boolean;
   onNavigate: (path: string) => void;
   onChanged: () => void;
 }
 
 type Open = { dialog: "new-folder" | "mount" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
 
-export function Browser({ account, path, revision, transfers, pairs, mounts, onNavigate, onChanged }: Props) {
+export function Browser(props: Props) {
+  const { account, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged } = props;
   const { entries, error, loading } = useFolder(account.id, path, revision);
   const countOf = useFolderCounts(account.id, path, entries);
   const rows = useMemo(
@@ -57,6 +59,7 @@ export function Browser({ account, path, revision, transfers, pairs, mounts, onN
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<Open>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [mounting, setMounting] = useState(false);
 
   const selected = rows.find((row) => row.key === focused)?.entry ?? null;
   const checkedCount = rows.filter((row) => checked.has(row.key)).length;
@@ -83,11 +86,13 @@ export function Browser({ account, path, revision, transfers, pairs, mounts, onN
   const upload = () =>
     attempt(async () => {
       const picked = await open({ multiple: true, title: `Upload to ${title}` });
-      for (const source of picked ?? []) {
-        const { job, name } = await uploadFile(account.id, path, source);
-        transfers.add({ job, name, accountId: account.id, direction: "upload" });
-      }
+      if (picked) transfers.upload(account.id, path, picked);
     });
+
+  const reread = () => {
+    forgetCounts(account.id);
+    onChanged();
+  };
 
   const download = (entry: Entry) =>
     attempt(async () => {
@@ -107,21 +112,24 @@ export function Browser({ account, path, revision, transfers, pairs, mounts, onN
     else setDialog({ dialog: action, entry: selected });
   }
 
-  const remount = (work: () => Promise<unknown>) =>
-    attempt(async () => {
+  const remount = async (work: () => Promise<unknown>) => {
+    setMounting(true);
+    await attempt(async () => {
       try {
         await work();
       } finally {
         await mounts.reload();
       }
     });
+    setMounting(false);
+  };
 
   /** Runs a change and reloads, also after a failure that may have done part of it. */
   async function change(work: Promise<unknown>) {
     try {
       await work;
     } finally {
-      onChanged();
+      reread();
     }
   }
 
@@ -153,7 +161,7 @@ export function Browser({ account, path, revision, transfers, pairs, mounts, onN
           <div className="toolbar">
             <button className="primary" onClick={upload}>Upload</button>
             <button onClick={() => setDialog({ dialog: "new-folder" })}>New folder</button>
-            <button onClick={onChanged} disabled={loading}>Refresh</button>
+            <button onClick={reread} disabled={loading}>Refresh</button>
             {mounts.status && !mount && <button onClick={() => setDialog({ dialog: "mount" })}>Mount</button>}
           </div>
         </div>
@@ -163,6 +171,7 @@ export function Browser({ account, path, revision, transfers, pairs, mounts, onN
         {mount && (
           <MountStrip
             drive={mount}
+            busy={mounting}
             onOpen={() => void attempt(() => openDrive(account.id))}
             onRetry={() => void remount(() => mountDrive(account.id, mount.letter))}
             onChoose={() => setDialog({ dialog: "mount" })}
@@ -181,9 +190,11 @@ export function Browser({ account, path, revision, transfers, pairs, mounts, onN
               focused={focused}
               checked={checked}
               countOf={countOf}
+              takeFocus={takeFocus}
               onFocus={setFocused}
               onCheck={toggle}
               onOpen={openFolder}
+              onUp={segments.length > 0 ? () => onNavigate(segments.slice(0, -1).join("/")) : undefined}
             />
             <p className="muted file-foot">
               {checkedCount > 0

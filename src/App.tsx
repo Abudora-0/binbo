@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   googleClient,
   listAccounts,
@@ -20,6 +20,7 @@ import { useEngine } from "./useEngine";
 import { useMounts } from "./useMounts";
 import { usePairs } from "./usePairs";
 import { usePreferences } from "./usePreferences";
+import { useSignIn } from "./useSignIn";
 import { totalText, useStorage } from "./useStorage";
 import { useSubscription } from "./useSubscription";
 import { useTransfers } from "./useTransfers";
@@ -40,7 +41,8 @@ export function App() {
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const { storage, refresh } = useStorage(accounts ?? [], ready);
+  const { storage, problems, refresh } = useStorage(accounts ?? [], ready);
+  const signIn = useSignIn();
   const changed = useCallback(
     (accountId: number) => {
       setRevision((n) => n + 1);
@@ -48,9 +50,10 @@ export function App() {
     },
     [refresh],
   );
-  const transfers = useTransfers((transfer) => {
+  const transfers = useTransfers(settings.preferences?.maxTransfers ?? 4, (transfer) => {
     if (transfer.direction === "upload") changed(transfer.accountId);
   });
+  const movedFolder = useRef(false);
   const sync = usePairs(changed);
   const mounts = useMounts(ready);
 
@@ -63,10 +66,12 @@ export function App() {
     [],
   );
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     void loadClient();
     void loadAccounts();
   }, [loadClient, loadAccounts]);
+  useEffect(load, [load]);
 
   const active = accounts?.find((account) => account.id === activeId) ?? accounts?.[0];
   const shown: Section = active || section === "settings" ? section : "drives";
@@ -74,6 +79,17 @@ export function App() {
   const openDrive = (id: number) => {
     setActiveId(id);
     setSection("files");
+  };
+  const accountsChanged = () => Promise.all([loadAccounts(), sync.reload(), mounts.reload()]);
+  const added = async (account: Account) => {
+    await accountsChanged();
+    setActiveId(account.id);
+    // Stays put if the user has moved on while signing in.
+    setSection((current) => (current === "drives" ? "files" : current));
+  };
+  const reconnected = async (id: number) => {
+    changed(id);
+    await accountsChanged();
   };
   const openSection = (next: Section) => {
     setSection(next);
@@ -93,16 +109,35 @@ export function App() {
         summary={active && accounts ? totalText(accounts, storage) : null}
       />
       <EngineNotice status={engine} />
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && (
+        <div className="notice app-notice" role="alert">
+          <span>{error}</span>
+          <div className="toolbar">
+            <button onClick={load}>Try again</button>
+            <button onClick={() => setError(null)}>Dismiss</button>
+          </div>
+        </div>
+      )}
+      {(!accounts || !client) && !error && <p className="muted" role="status">Loading…</p>}
+      {shown === "settings" && !settings.preferences && settings.error && (
+        <div className="notice app-notice" role="alert">
+          <span>{settings.error}</span>
+          <button onClick={() => void settings.reload()}>Try again</button>
+        </div>
+      )}
 
       {accounts && client && shown === "drives" && (
         <DrivesScreen
           accounts={accounts}
           storage={storage}
+          problems={problems}
           client={client}
           ready={ready}
+          signIn={signIn}
           onClientSaved={loadClient}
-          onAccountsChanged={() => Promise.all([loadAccounts(), sync.reload(), mounts.reload()])}
+          onAccountsChanged={accountsChanged}
+          onAdded={added}
+          onReconnected={reconnected}
           onOpen={openDrive}
         />
       )}
@@ -127,7 +162,7 @@ export function App() {
           error={settings.error}
           onChange={(changes) => void settings.change(changes)}
           client={client}
-          connected={accounts.length > 0}
+          connected={accounts.some((account) => typeof storage[account.id] === "object")}
           onClientSaved={loadClient}
           engine={engine}
           shortcut={desktop.shortcut}
@@ -154,7 +189,11 @@ export function App() {
               transfers={transfers}
               pairs={sync.pairs?.filter((pair) => pair.accountId === active.id) ?? []}
               mounts={mounts}
-              onNavigate={(path) => setPaths((current) => ({ ...current, [active.id]: path }))}
+              takeFocus={movedFolder.current}
+              onNavigate={(path) => {
+                movedFolder.current = true;
+                setPaths((current) => ({ ...current, [active.id]: path }));
+              }}
               onChanged={() => changed(active.id)}
             />
           ) : (

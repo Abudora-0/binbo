@@ -24,8 +24,8 @@ use super::{
 };
 use crate::{
     error::{Error, Result},
-    platform,
-    rclone::engine::{redact, Engine},
+    platform, problem,
+    rclone::engine::Engine,
 };
 
 /// Conflicting edits keep both files: the newer keeps the name, the older becomes
@@ -174,7 +174,7 @@ async fn later_plan(engine: &Engine, local: &str, remote: &str, state: &Path) ->
     }
     if !child.wait().await?.success() {
         let reason = report.error.unwrap_or_else(|| "the dry run failed".into());
-        return Err(Error::Rclone(redact(&reason).to_owned()));
+        return Err(Error::Rclone(reason));
     }
     report.into_plan(&before)
 }
@@ -569,14 +569,14 @@ impl RunLog {
     /// and then both sides have to be compared again, with a new review.
     pub(super) fn failure(self, state: &Path) -> Error {
         let reason = self.error.unwrap_or_else(|| "the sync failed".into());
-        let reason = redact(&reason);
         if !self.lost {
-            return Error::Rclone(reason.to_owned());
+            return Error::Rclone(reason);
         }
         match forget(state) {
             Ok(()) => Error::Invalid(format!(
                 "Binbo has to compare both folders again. Preview the changes to continue. \
-                 Cause: {reason}"
+                 Cause: {}",
+                problem::describe(&reason)
             )),
             Err(error) => error,
         }

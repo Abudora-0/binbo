@@ -21,7 +21,9 @@ use tokio::{
 use super::{client::Client, config};
 use crate::{
     error::{Error, Result},
-    platform, random,
+    platform,
+    problem::redact,
+    random,
 };
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
@@ -375,24 +377,6 @@ async fn drain(
     }
 }
 
-/// Drops whole lines that could carry a credential.
-pub(crate) fn redact(line: &str) -> &str {
-    const SENSITIVE: [&str; 6] = [
-        "token",
-        "secret",
-        "password",
-        "authorization",
-        "state=",
-        "code=",
-    ];
-    let lower = line.to_ascii_lowercase();
-    if SENSITIVE.iter().any(|word| lower.contains(word)) {
-        "(details withheld, the message may contain a credential)"
-    } else {
-        line
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,11 +400,5 @@ mod tests {
             parse_sign_in_link(line),
             Some("http://127.0.0.1:53682/auth?state=abc")
         );
-    }
-
-    #[test]
-    fn withholds_lines_that_may_hold_secrets() {
-        assert!(redact("ERROR : bad refresh_token abc").starts_with("(details withheld"));
-        assert_eq!(redact("ERROR : disk full"), "ERROR : disk full");
     }
 }

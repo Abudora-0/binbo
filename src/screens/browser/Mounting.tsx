@@ -11,6 +11,8 @@ import { Dialog } from "../../components/Dialog";
 
 interface StripProps {
   drive: MountedDrive;
+  /** Mounting or unmounting is under way. */
+  busy: boolean;
   onOpen: () => void;
   onRetry: () => void;
   onChoose: () => void;
@@ -18,15 +20,15 @@ interface StripProps {
 }
 
 /** Where a drive the user asked to have mounted stands. */
-export function MountStrip({ drive, onOpen, onRetry, onChoose, onUnmount }: StripProps) {
+export function MountStrip({ drive, busy, onOpen, onRetry, onChoose, onUnmount }: StripProps) {
   if (drive.mounted) {
     return (
       <div className="mount-strip" role="status">
         <span className="pill">Mounted as {drive.letter}:</span>
         <span className="muted">Files you delete there go to the Drive trash.</span>
         <div className="toolbar">
-          <button onClick={onOpen}>Open</button>
-          <button onClick={onUnmount}>Unmount</button>
+          <button onClick={onOpen} disabled={busy}>Open</button>
+          <button onClick={onUnmount} disabled={busy}>Unmount</button>
         </div>
       </div>
     );
@@ -37,9 +39,9 @@ export function MountStrip({ drive, onOpen, onRetry, onChoose, onUnmount }: Stri
         Not mounted as {drive.letter}: right now. {drive.error}
       </span>
       <div className="toolbar">
-        <button onClick={onRetry}>Try again</button>
-        <button onClick={onChoose}>Choose another letter</button>
-        <button onClick={onUnmount}>Stop mounting</button>
+        <button onClick={onRetry} disabled={busy}>Try again</button>
+        <button onClick={onChoose} disabled={busy}>Choose another letter</button>
+        <button onClick={onUnmount} disabled={busy}>Stop mounting</button>
       </div>
     </div>
   );

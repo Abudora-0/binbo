@@ -9,12 +9,13 @@ mod google;
 mod mounts;
 mod platform;
 mod preferences;
+mod problem;
 mod random;
 pub mod rclone;
 pub mod sync;
 mod tray;
 
-use std::{error::Error, fs, sync::Arc};
+use std::{error::Error, fs, process, sync::Arc};
 
 use tauri::{async_runtime, Manager, RunEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
@@ -55,7 +56,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .setup(setup)
+        .setup(start)
         .on_window_event(desktop::window_event)
         .invoke_handler(tauri::generate_handler![
             commands::engine_status,
@@ -64,6 +65,7 @@ pub fn run() {
             commands::save_google_client,
             commands::list_accounts,
             commands::connect_account,
+            commands::reconnect_account,
             commands::cancel_sign_in,
             commands::sign_in_link,
             commands::rename_account,
@@ -114,6 +116,19 @@ pub fn run() {
             }
         }
     });
+}
+
+/// A release build has no console, so a failure to start has to be said out loud.
+fn start(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
+    if let Err(error) = setup(app) {
+        log::error!("could not start: {error}");
+        platform::current().show_error(&format!(
+            "Binbo could not start.\n\n{error}\n\nIts data and logs are in \
+             %LOCALAPPDATA%\\app.binbo.desktop."
+        ));
+        process::exit(1);
+    }
+    Ok(())
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {

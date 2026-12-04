@@ -85,6 +85,19 @@ p {
   box-shadow: var(--shadow);
 }
 
+.app-notice {
+  margin-bottom: 14px;
+}
+
+.crash {
+  margin: 40px auto;
+  max-width: 560px;
+}
+
+.crash button {
+  margin-top: 14px;
+}
+
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -590,13 +603,12 @@ button.file-name {
 }
 
 .drive-buttons {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
 .drive-buttons button {
-  flex: 1;
   padding-inline: 8px;
 }
 

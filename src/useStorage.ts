@@ -7,12 +7,20 @@ export type StorageMap = Record<number, StorageState>;
 
 export function useStorage(accounts: Account[], ready: boolean) {
   const [storage, setStorage] = useState<StorageMap>({});
+  /** Why a drive did not answer, for the ones that did not. */
+  const [problems, setProblems] = useState<Record<number, string>>({});
 
   const refresh = useCallback((id: number) => {
     setStorage((current) => ({ ...current, [id]: current[id] ?? "loading" }));
     accountStorage(id).then(
-      (value) => setStorage((current) => ({ ...current, [id]: value })),
-      () => setStorage((current) => ({ ...current, [id]: "error" })),
+      (value) => {
+        setStorage((current) => ({ ...current, [id]: value }));
+        setProblems(({ [id]: _, ...rest }) => rest);
+      },
+      (reason) => {
+        setStorage((current) => ({ ...current, [id]: "error" }));
+        setProblems((current) => ({ ...current, [id]: String(reason) }));
+      },
     );
   }, []);
 
@@ -21,7 +29,7 @@ export function useStorage(accounts: Account[], ready: boolean) {
     if (ready && ids) ids.split(",").forEach((id) => refresh(Number(id)));
   }, [ids, ready, refresh]);
 
-  return { storage, refresh };
+  return { storage, problems, refresh };
 }
 
 export function freeText(state: StorageState | undefined): string {

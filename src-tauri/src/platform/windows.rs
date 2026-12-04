@@ -25,9 +25,12 @@ use windows_sys::{
                 HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ,
             },
         },
-        UI::Shell::{
-            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-            FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+        UI::{
+            Shell::{
+                SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+                FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+            },
+            WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
         },
     },
 };
@@ -233,6 +236,20 @@ impl Platform for Windows {
 
     fn is_on_drive(&self, path: &Path, letter: char) -> bool {
         drive_letter(path).is_some_and(|found| found.eq_ignore_ascii_case(&letter))
+    }
+
+    fn show_error(&self, message: &str) {
+        let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let (message, title) = (wide(message), wide("Binbo"));
+        // SAFETY: both strings are null-terminated and outlive the call.
+        unsafe {
+            MessageBoxW(
+                ptr::null_mut(),
+                message.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
     }
 
     fn read_secret(&self, key: &str) -> Result<Option<String>> {

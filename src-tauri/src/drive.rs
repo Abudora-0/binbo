@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::{
     error::{Error, Result},
-    platform,
+    platform, problem,
     rclone::client::{Client, Entry},
 };
 
@@ -295,7 +295,7 @@ pub async fn progress(client: &Client, job: u64) -> Result<Progress> {
     Ok(Progress {
         finished: status.finished,
         success: status.success,
-        error: status.error,
+        error: problem::describe(&status.error),
         bytes: stats.bytes,
         total_bytes: stats.total_bytes,
     })

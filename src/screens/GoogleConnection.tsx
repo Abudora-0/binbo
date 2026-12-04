@@ -16,9 +16,11 @@ export function GoogleConnection({ client, onSaved, status, id, style }: Props) 
   const [clientId, setClientId] = useState(client.clientId ?? "");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    setSaving(true);
     try {
       await saveGoogleClient(clientId, secret || null);
       setSecret("");
@@ -27,6 +29,8 @@ export function GoogleConnection({ client, onSaved, status, id, style }: Props) 
       onSaved();
     } catch (reason) {
       setError(String(reason));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -62,9 +66,12 @@ export function GoogleConnection({ client, onSaved, status, id, style }: Props) 
                 autoComplete="off"
               />
             </label>
-            <button className="primary" type="submit">Save</button>
+            <button className="primary" type="submit" disabled={saving}>Save</button>
             {configured && <button type="button" onClick={() => setEditing(false)}>Cancel</button>}
           </div>
+          {configured && (
+            <p className="muted stack">Drives you have added keep the old values until you reconnect them.</p>
+          )}
           {error && <p className="error stack" role="alert">{error}</p>}
         </form>
       )}

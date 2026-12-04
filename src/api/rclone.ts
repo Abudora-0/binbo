@@ -81,6 +81,10 @@ export const listAccounts = () => invoke<Account[]>("list_accounts");
 export const connectAccount = (displayName: string) =>
   invoke<Account>("connect_account", { displayName });
 
+/** Signs an existing account in again. Its pairs stay, and wait for a new review. */
+export const reconnectAccount = (accountId: number) =>
+  invoke<void>("reconnect_account", { accountId });
+
 export const cancelSignIn = () => invoke<void>("cancel_sign_in");
 
 export const signInLink = () => invoke<string | null>("sign_in_link");

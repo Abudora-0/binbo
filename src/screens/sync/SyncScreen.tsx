@@ -43,6 +43,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
   const [view, setView] = useState<View>({ name: "list" });
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<Pair | null>(null);
   /** Lets a dry run that finishes late be ignored. */
   const request = useRef(0);
@@ -116,6 +117,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
   }
 
   async function save(draft: Draft) {
+    setSaving(true);
     try {
       await savePair(draft.pairId, draft.settings);
       await onPairsChanged();
@@ -123,6 +125,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
     } catch (reason) {
       setError(String(reason));
     }
+    setSaving(false);
   }
 
   const accountOf = (id: number) => accounts.find((account) => account.id === id)!;
@@ -137,6 +140,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
         storage={storage}
         initial={draft.settings}
         ready={ready}
+        saving={saving}
         error={error}
         onPreview={(settings) => void preview(withSettings(settings), false, { name: "form", draft: withSettings(settings) })}
         onSave={(settings) => void save(withSettings(settings))}
@@ -199,6 +203,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
           <button onClick={onResume}>Resume</button>
         </div>
       )}
+      {pairs === null && !loadError && <p className="muted" role="status">Loading…</p>}
       {pairs?.length === 0 && (
         <p className="muted">A pair keeps one folder on this PC in step with one folder in a drive.</p>
       )}

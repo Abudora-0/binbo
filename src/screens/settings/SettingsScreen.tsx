@@ -245,12 +245,11 @@ function About({ engine }: { engine: EngineStatus }) {
         >
           Copy diagnostics
         </button>
-        <button disabled title="Arrives with the installer">Check for updates</button>
       </div>
       {message && <p className="muted stack" role="status">{message}</p>}
       <p className="muted stack">
         Binbo talks to its sync engine on this PC only. Nothing is sent anywhere except to Google, from your own
-        computer. Update checks arrive with the installer.
+        computer. To update, run a newer installer.
       </p>
     </Card>
   );

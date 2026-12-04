@@ -118,16 +118,32 @@ pub fn list_accounts(app: State<'_, App>) -> Result<Vec<Account>> {
 #[tauri::command]
 pub async fn connect_account(app: State<'_, App>, display_name: String) -> Result<Account> {
     let credentials = google::credentials(&app.db)?;
-    let client = app.engine.client()?;
     let sign_in = app.begin_sign_in()?;
     accounts::connect(
         &app.db,
-        &client,
+        &app.engine,
         credentials,
         &display_name,
         &sign_in.cancel,
     )
     .await
+}
+
+#[tauri::command]
+pub async fn reconnect_account(app: State<'_, App>, account_id: i64) -> Result<()> {
+    let credentials = google::credentials(&app.db)?;
+    let sign_in = app.begin_sign_in()?;
+    accounts::reconnect(
+        &app.db,
+        &app.engine,
+        credentials,
+        account_id,
+        &sign_in.cancel,
+    )
+    .await?;
+    // Nothing says this is the same Google account, so its pairs are looked over again.
+    app.sync.require_review(account_id)?;
+    accounts::check(&app.db, &app.engine.client()?, account_id).await
 }
 
 #[tauri::command]

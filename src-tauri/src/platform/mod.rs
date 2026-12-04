@@ -59,6 +59,9 @@ pub trait Platform: Send + Sync {
 
     fn is_on_drive(&self, path: &Path, letter: char) -> bool;
 
+    /// A message box, for a failure that leaves no window to show it in.
+    fn show_error(&self, message: &str);
+
     fn read_secret(&self, key: &str) -> Result<Option<String>>;
     fn write_secret(&self, key: &str, value: &str) -> Result<()>;
 }

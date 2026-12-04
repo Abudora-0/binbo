@@ -1,38 +1,23 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { cancelSignIn, connectAccount, signInLink, type Account } from "../api/rclone";
+import { useState, type FormEvent } from "react";
+import { connectAccount, type Account } from "../api/rclone";
+import type { SignIn } from "../useSignIn";
+import { SignInWaiting } from "./SignInWaiting";
 
 interface Props {
   disabled: boolean;
-  onAdded: (account: Account) => void;
+  signIn: SignIn;
+  onAdded: (account: Account) => unknown;
 }
 
-export function AddAccount({ disabled, onAdded }: Props) {
+export function AddAccount({ disabled, signIn, onAdded }: Props) {
   const [name, setName] = useState("");
-  const [signingIn, setSigningIn] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!signingIn) return;
-    const timer = setInterval(() => !document.hidden && void signInLink().then(setLink), 1000);
-    return () => {
-      clearInterval(timer);
-      setLink(null);
-    };
-  }, [signingIn]);
+  const waiting = signIn.pending?.target === null;
+  const problem = signIn.failure?.target === null ? signIn.failure.message : null;
 
   async function add(event: FormEvent) {
     event.preventDefault();
-    setSigningIn(true);
-    setError(null);
-    try {
-      onAdded(await connectAccount(name));
-      setName("");
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setSigningIn(false);
-    }
+    const added = await signIn.run(null, async () => onAdded(await connectAccount(name)));
+    if (added) setName("");
   }
 
   return (
@@ -40,24 +25,14 @@ export function AddAccount({ disabled, onAdded }: Props) {
       <div className="form-row">
         <label className="field">
           <span className="eyebrow">New account name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Personal" maxLength={40} disabled={signingIn} />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Personal" maxLength={40} disabled={waiting} />
         </label>
-        <button className="primary" type="submit" disabled={disabled || signingIn || !name.trim()}>
+        <button className="primary" type="submit" disabled={disabled || signIn.pending !== null || !name.trim()}>
           Sign in with Google
         </button>
       </div>
-      {signingIn && (
-        <div className="stack" role="status">
-          <p>Finish signing in using your browser.</p>
-          {link && (
-            <p className="muted">
-              Browser did not open? Visit <span className="path">{link}</span>
-            </p>
-          )}
-          <button type="button" onClick={() => cancelSignIn()}>Cancel sign-in</button>
-        </div>
-      )}
-      {error && <p className="error stack" role="alert">{error}</p>}
+      {waiting && <SignInWaiting link={signIn.link} />}
+      {problem && <p className="error stack" role="alert">{problem}</p>}
     </form>
   );
 }

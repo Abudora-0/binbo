@@ -11,27 +11,44 @@ use crate::{
     error::{Error, Result},
     google::Credentials,
     random,
-    rclone::client::Client,
+    rclone::{client::Client, engine::Engine},
 };
 
 const PROVIDER: &str = "gdrive";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+/// How long to wait for rclone to announce a sign-in that is being given up.
+const LINK_ATTEMPTS: u32 = 10;
 const MAX_NAME_LENGTH: usize = 40;
 
 /// Runs rclone's browser sign-in and records the account once Drive answers.
 /// Nothing is left in the rclone config if any step fails.
 pub async fn connect(
     db: &Db,
-    client: &Client,
+    engine: &Engine,
     google: Credentials,
     display_name: &str,
     cancel: &Notify,
 ) -> Result<Account> {
     let name = validate_name(db, display_name, None)?;
     let remote = format!("gd_{}", random::hex::<4>()?);
+    let client = engine.client()?;
 
-    let result = match authorize(client, &remote, google, cancel).await {
+    let params = json!({
+        "name": remote,
+        "type": "drive",
+        "parameters": {
+            "client_id": google.id,
+            "client_secret": google.secret,
+            "scope": "drive",
+        },
+    });
+    let signed_in = async {
+        sign_in(engine, &client, "config/create", params, cancel).await?;
+        // Prove the new token works before keeping the account.
+        prove(&client, &remote).await
+    };
+    let result = match signed_in.await {
         Ok(()) => db.insert_account(name, &remote, PROVIDER),
         Err(error) => Err(error),
     };
@@ -43,52 +60,106 @@ pub async fn connect(
     result
 }
 
-async fn authorize(
-    client: &Client,
-    remote: &str,
+/// Signs an existing account in again, so its pairs and history stay. If Google
+/// is never answered, the account is left as it was.
+pub async fn reconnect(
+    db: &Db,
+    engine: &Engine,
     google: Credentials,
+    id: i64,
     cancel: &Notify,
 ) -> Result<()> {
+    let remote = find(db, id)?.rclone_remote_name;
+    let client = engine.client()?;
+    let before: Value = client.call("config/get", json!({ "name": remote })).await?;
+
     let params = json!({
         "name": remote,
-        "type": "drive",
-        "parameters": {
-            "client_id": google.id,
-            "client_secret": google.secret,
-            "scope": "drive",
-        },
+        "parameters": { "client_id": google.id, "client_secret": google.secret },
     });
-    let job = client.start_job("config/create", params).await?;
+    let signed_in = sign_in(engine, &client, "config/update", params, cancel).await;
+    if signed_in.is_err() {
+        // rclone saves the client before Google answers, and the old token needs the old one.
+        let restore = json!({
+            "name": remote,
+            "parameters": {
+                "client_id": before["client_id"],
+                "client_secret": before["client_secret"],
+                "config_refresh_token": "false",
+            },
+        });
+        if let Err(error) = client.call::<Value>("config/update", restore).await {
+            log::warn!("could not restore the settings of {remote}: {error}");
+        }
+    }
+    // rclone keeps the connections it has opened, with the token they started with.
+    client.call::<Value>("fscache/clear", json!({})).await?;
+    signed_in
+}
+
+/// Checks that Drive answers for this account.
+pub async fn check(db: &Db, client: &Client, id: i64) -> Result<()> {
+    prove(client, &find(db, id)?.rclone_remote_name).await
+}
+
+async fn prove(client: &Client, remote: &str) -> Result<()> {
+    client
+        .call::<Value>("operations/about", json!({ "fs": format!("{remote}:") }))
+        .await?;
+    Ok(())
+}
+
+/// Runs a config call that waits for the user to sign in with Google.
+async fn sign_in(
+    engine: &Engine,
+    client: &Client,
+    method: &str,
+    params: Value,
+    cancel: &Notify,
+) -> Result<()> {
+    let job = client.start_job(method, params).await?;
     let deadline = Instant::now() + SIGN_IN_TIMEOUT;
 
     loop {
         tokio::select! {
             () = cancel.notified() => {
-                client.stop_job(job).await?;
+                abandon(engine, client, job).await;
                 return Err(Error::Cancelled);
             }
             () = sleep(POLL_INTERVAL) => {}
         }
         let status = client.job_status(job).await?;
         if status.finished {
-            if status.success {
-                break;
-            }
-            return Err(Error::Rclone(status.error));
+            return match status.success {
+                true => Ok(()),
+                false => Err(Error::Rclone(status.error)),
+            };
         }
         if Instant::now() >= deadline {
-            client.stop_job(job).await?;
+            abandon(engine, client, job).await;
             return Err(Error::Invalid(
                 "Sign-in timed out. Please try again.".into(),
             ));
         }
     }
+}
 
-    // Prove the new token works before keeping the account.
-    client
-        .call::<Value>("operations/about", json!({ "fs": format!("{remote}:") }))
-        .await?;
-    Ok(())
+/// Gives up on a sign-in. Stopping the job leaves rclone listening for Google,
+/// which would block every later sign-in, so the listener is told it was refused.
+async fn abandon(engine: &Engine, client: &Client, job: u64) {
+    for _ in 0..LINK_ATTEMPTS {
+        if let Some(link) = engine.sign_in_link() {
+            if let Err(error) = client.refuse_sign_in(&link).await {
+                log::warn!("could not close the sign-in listener: {error}");
+            }
+            break;
+        }
+        sleep(POLL_INTERVAL).await;
+    }
+    // Fails when the refusal already ended the job.
+    if let Err(error) = client.stop_job(job).await {
+        log::debug!("the sign-in job had already ended: {error}");
+    }
 }
 
 pub fn find(db: &Db, id: i64) -> Result<Account> {

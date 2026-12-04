@@ -24,7 +24,7 @@ use crate::{
     drive::Root,
     error::{Error, Result},
     platform,
-    rclone::engine::{redact, Engine},
+    rclone::engine::Engine,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -173,8 +173,8 @@ impl Run<'_> {
             Err(Stop::Cancelled | Stop::Paused) => (Outcome::Cancelled, None),
             Err(Stop::Review(reason)) => (Outcome::Review, Some(reason)),
             Err(Stop::Failed(error)) => {
-                let message = error.to_string();
-                (Outcome::Failed, Some(redact(&message).to_owned()))
+                log::warn!("sync failed: {error}");
+                (Outcome::Failed, Some(error.user_message()))
             }
         };
         report.status = status;

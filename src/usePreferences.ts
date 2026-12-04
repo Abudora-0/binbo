@@ -39,5 +39,5 @@ export function usePreferences() {
     [accept, reload],
   );
 
-  return { preferences, error, change };
+  return { preferences, error, change, reload };
 }

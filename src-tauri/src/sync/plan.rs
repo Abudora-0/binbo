@@ -21,7 +21,7 @@ use crate::{
     drive::Root,
     error::{Error, Result},
     platform, random,
-    rclone::engine::{redact, Engine},
+    rclone::engine::Engine,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -268,7 +268,7 @@ pub(super) async fn dry_run(
 
     if !child.wait().await?.success() {
         let reason = log.error.unwrap_or_else(|| "the dry run failed".into());
-        return Err(Error::Rclone(redact(&reason).to_owned()));
+        return Err(Error::Rclone(reason));
     }
     // rclone writes no report when there is nothing at all to compare.
     let combined = fs::read_to_string(&report.0).unwrap_or_default();
@@ -395,6 +395,10 @@ async fn count_google_files(engine: &Engine, drive: &Root, path: &str) -> Result
     loop {
         let status: Value = client.call("job/status", json!({ "jobid": job })).await?;
         if status["finished"] == true {
+            let error = status["error"].as_str().unwrap_or_default();
+            if status["success"] != true && !error.contains("directory not found") {
+                return Err(Error::Rclone(error.to_owned()));
+            }
             let files = status["output"]["list"].as_array();
             return Ok(files.map_or(0, |files| {
                 files.iter().filter(|file| file["Size"] == -1).count() as u64

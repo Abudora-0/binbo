@@ -3,24 +3,33 @@ import type { Account, Pair } from "../../api/rclone";
 import { formatChanged, plural } from "../../format";
 import { MODE_LABELS, OUTCOMES, percentDone } from "../sync/labels";
 
-export function statusLine(pairs: Pair[], paused: boolean): string {
+export function statusLine(pairs: Pair[], paused: boolean, engineFailed: boolean): string {
+  if (engineFailed) return "The sync engine is not running";
   if (paused) return "Paused · nothing will sync until you resume";
-  const count = (test: (pair: Pair) => boolean) => pairs.filter(test).length;
-  const syncing = count((pair) => !!pair.progress);
-  const failed = count((pair) => pair.lastStatus === "failed");
-  const waiting = count(needsReview);
-  const state = syncing
-    ? `Syncing ${plural(syncing, "pair")}`
-    : failed
-      ? `${plural(failed, "pair")} failed`
-      : waiting
-        ? `${plural(waiting, "pair")} to review`
-        : "All in step";
+  const state = overall(pairs);
   // The same format sorts as text.
   const latest = pairs.map((pair) => pair.lastRunAt ?? "").sort().at(-1);
   if (!latest) return state;
   const when = formatChanged(latest);
   return `${state} · last checked ${when === "Now" ? "just now" : when.replace(/^(Today|Yesterday)$/, (day) => day.toLowerCase())}`;
+}
+
+/** The most pressing thing about the pairs. "All in step" only when every one is. */
+function overall(pairs: Pair[]): string {
+  if (pairs.length === 0) return "Nothing to sync yet";
+  const count = (test: (pair: Pair) => boolean) => pairs.filter(test).length;
+  const cases: [number, (n: number) => string][] = [
+    [count((pair) => !!pair.progress), (n) => `Syncing ${plural(n, "pair")}`],
+    [count((pair) => pair.lastStatus === "failed"), (n) => `${plural(n, "pair")} failed`],
+    [count(needsReview), (n) => `${plural(n, "pair")} to review`],
+    [
+      count((pair) => pair.lastStatus === "interrupted" || pair.lastStatus === "cancelled"),
+      (n) => `${plural(n, "pair")} not finished`,
+    ],
+    [count((pair) => !pair.lastStatus), (n) => `${plural(n, "pair")} not synced yet`],
+  ];
+  const first = cases.find(([n]) => n > 0);
+  return first ? first[1](first[0]) : "All in step";
 }
 
 /** A scheduled pair does nothing until its first review. */

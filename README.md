@@ -35,6 +35,20 @@ Recycle Bin. Run them after changing down-sync or two-way sync:
 cargo test --manifest-path src-tauri/Cargo.toml --test sync -- --ignored
 ```
 
+## Build the installer
+```powershell
+pnpm install
+pnpm tauri build
+```
+
+The installer is written to `src-tauri/target/release/bundle/nsis/`. It installs for the
+current user without admin rights and brings its own copy of rclone. It is not code signed,
+so Windows SmartScreen warns the first time: choose "More info", then "Run anyway".
+
+To update, run a newer installer. Uninstalling keeps your drives, pairs and settings unless
+you tick the box to delete the application data. Entries in Windows Credential Manager stay
+either way.
+
 ## Layout
 | Path | Contents |
 |---|---|
@@ -44,6 +58,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test sync -- --ignored
 | `src-tauri/src/sync/` | Folder pairs, dry runs, the safety rules, runs, schedules and history |
 | `src-tauri/src/mounts.rs` | Mounting a drive as a letter, and mounting it again at start |
 | `src-tauri/src/desktop.rs`, `tray.rs` | Tray icon and popup, window behaviour, shortcut, notifications |
+| `src-tauri/src/problem.rs` | Plain messages for rclone errors, with credentials masked |
 | `src-tauri/src/preferences.rs` | The settings, their defaults and allowed values |
 | `src-tauri/src/platform/` | Everything specific to one operating system |
 
@@ -56,13 +71,19 @@ Scheduled runs only carry new files across. Removing or replacing a file on eith
 waits for a review. Files removed or replaced on this PC go to the Recycle Bin, and files
 removed in the drive go to the Drive trash. Files ending in `.binbo-partial` are never synced.
 
+## Expired sign-ins
+If Google stops accepting a drive's sign-in, choose "Reconnect" on the Drives screen and
+sign in with the same Google account. Pairs and their history stay, and each pair waits for
+a new review. Reconnecting is also how a drive picks up a changed client ID or secret.
+
 ## Mounting drives
 Mounting needs [WinFsp](https://winfsp.dev/): `winget install WinFsp.WinFsp`. Everything
 else works without it. A mounted drive can be read and written, what you delete there goes
 to the Drive trash, and Binbo mounts it again at each start until you unmount it.
 
 ## Running in the background
-Scheduled checks only happen while Binbo is running, in a window or in the tray.
+Scheduled checks only happen while Binbo is running, in a window or in the tray. One that
+fails or is interrupted is tried again after 15 minutes.
 "Start Binbo with Windows" records the program that is running when you turn it on, so
 turn it on from an installed build: a development build needs the dev server.
 

@@ -16,6 +16,7 @@ interface Props {
   storage: StorageMap;
   initial: PairSettings;
   ready: boolean;
+  saving: boolean;
   error: string | null;
   onPreview: (settings: PairSettings) => void;
   onSave: (settings: PairSettings) => void;
@@ -45,7 +46,8 @@ const SCHEDULE_NOTES: Record<Mode, string> = {
     "New files travel both ways on their own while Binbo is running. Removing or replacing a file on either side waits for your review.",
 };
 
-export function PairForm({ title, accounts, storage, initial, ready, error, onPreview, onSave, onBack }: Props) {
+export function PairForm(props: Props) {
+  const { title, accounts, storage, initial, ready, saving, error, onPreview, onSave, onBack } = props;
   const [settings, setSettings] = useState(initial);
   const [remote, setRemote] = useState(remoteLabel(initial.remotePath));
   const [picking, setPicking] = useState<string | null>(null);
@@ -232,7 +234,9 @@ export function PairForm({ title, accounts, storage, initial, ready, error, onPr
           <button className="primary large" disabled={!complete || !ready} onClick={() => onPreview(wanted)}>
             Preview changes
           </button>
-          <button className="large" disabled={!complete} onClick={() => onSave(wanted)}>Save without syncing</button>
+          <button className="large" disabled={!complete || saving} onClick={() => onSave(wanted)}>
+            Save without syncing
+          </button>
           <p className="muted">Nothing syncs until you have reviewed the dry run.</p>
         </aside>
       </div>

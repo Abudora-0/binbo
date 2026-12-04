@@ -94,6 +94,12 @@ fn refuse<T>(reason: impl Into<String>) -> Result<T> {
 /// Whether Binbo may remove files here without putting the PC at risk.
 fn safe_to_change(local: &Path) -> Result<()> {
     let platform = platform::current();
+    if let Some(drive) = local.ancestors().last().filter(|drive| !drive.exists()) {
+        return refuse(format!(
+            "The drive {} is not connected. Connect it, then try again.",
+            drive.display()
+        ));
+    }
     if !platform.has_recycle_bin(local) {
         return refuse(
             "This kind of sync needs a folder on an internal drive, so that removed files \

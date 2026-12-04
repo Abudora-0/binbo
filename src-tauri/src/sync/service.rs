@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    fs,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -19,7 +20,7 @@ use super::{
     plan::{self, Action, Change, Confirm, Plan, Totals},
     rules,
     run::{Approval, Control, Progress, Report, Run},
-    twoway, Job, Outcome, Pair, Settings,
+    twoway, Job, Mode, Outcome, Pair, Settings,
 };
 use crate::{
     accounts,
@@ -97,6 +98,10 @@ struct Inner {
     planning: Mutex<Option<watch::Sender<bool>>>,
     pending: Mutex<Option<Pending>>,
     running: Mutex<HashMap<i64, Running>>,
+    /// Unattended runs go one at a time, whether "Sync all" or the schedule asked.
+    queue: tokio::sync::Mutex<()>,
+    /// Held while a "Sync all" is waiting or working, so another does not pile up.
+    syncing_all: Arc<tokio::sync::Mutex<()>>,
     paused: watch::Sender<bool>,
     events: broadcast::Sender<Event>,
 }
@@ -120,6 +125,8 @@ impl Service {
             planning: Mutex::default(),
             pending: Mutex::default(),
             running: Mutex::default(),
+            queue: tokio::sync::Mutex::default(),
+            syncing_all: Arc::default(),
             paused: watch::Sender::new(paused),
             events: broadcast::Sender::new(EVENT_BACKLOG),
         })))
@@ -202,6 +209,14 @@ impl Service {
         Ok(())
     }
 
+    /// Holds back every pair on a drive until its changes have been reviewed again.
+    pub fn require_review(&self, account_id: i64) -> Result<()> {
+        self.0.db.forget_reviews(account_id)?;
+        *lock(&self.0.pending) = None;
+        self.changed();
+        Ok(())
+    }
+
     /// Does a dry run and keeps the result until it is started or replaced.
     pub async fn plan(&self, pair_id: Option<i64>, settings: &Settings) -> Result<PlanView> {
         if let Some(id) = pair_id {
@@ -277,6 +292,10 @@ impl Service {
         };
         let pair = self.save(pending.pair_id, &pending.settings)?;
         let id = pair.id;
+        if pair.settings.mode == Mode::OneWayDown {
+            // Later runs take a missing folder to mean something went wrong.
+            fs::create_dir_all(&pair.settings.local_path)?;
+        }
         self.launch(pair, Approval::Reviewed(pending.plan))?;
         self.find(id)
     }
@@ -285,9 +304,16 @@ impl Service {
     /// remove files waits for a review.
     pub async fn sync_all(&self) -> Result<()> {
         self.expect_resumed()?;
+        let Ok(asked) = self.0.syncing_all.clone().try_lock_owned() else {
+            return Ok(());
+        };
         let ids = self.0.db.pairs()?.into_iter().map(|pair| pair.id).collect();
         let service = self.clone();
-        tokio::spawn(async move { service.run_each(ids, true).await });
+        tokio::spawn(async move {
+            let _asked = asked;
+            let _turn = service.0.queue.lock().await;
+            service.run_each(ids, true).await;
+        });
         Ok(())
     }
 
@@ -298,6 +324,7 @@ impl Service {
         if self.paused() || self.0.engine.client().is_err() {
             return;
         }
+        let _turn = self.0.queue.lock().await;
         match self.0.db.due_pairs() {
             Ok(ids) => self.run_each(ids, false).await,
             Err(error) => log::error!("could not look for scheduled checks: {error}"),
@@ -328,11 +355,14 @@ impl Service {
             return Ok(None);
         }
         // The folders may have changed since the pair was saved.
-        if let Err(error) = self.checked(Some(id), &pair.settings) {
+        let usable = self
+            .checked(Some(id), &pair.settings)
+            .and_then(|_| expect_folder(&pair.settings));
+        if let Err(error) = usable {
             let job = self.0.db.start_job(id)?;
             let report = Report {
                 status: Outcome::Failed,
-                error_summary: Some(error.to_string()),
+                error_summary: Some(error.user_message()),
                 ..Report::default()
             };
             self.0.db.finish_job(job, id, &report)?;
@@ -481,6 +511,19 @@ impl Service {
         let account = accounts::find(&self.0.db, settings.account_id)?;
         Ok(Root::google(&account.rclone_remote_name))
     }
+}
+
+/// A down-sync may create its folder when reviewed. If it has gone since, copying
+/// everything into a new one would hide that it was moved or renamed.
+fn expect_folder(settings: &Settings) -> Result<()> {
+    if settings.mode == Mode::OneWayDown && !Path::new(&settings.local_path).is_dir() {
+        return Err(Error::Invalid(format!(
+            "Binbo cannot find {}. If it was moved or renamed, edit the pair. \
+             Otherwise preview the changes to create it again.",
+            settings.local_path
+        )));
+    }
+    Ok(())
 }
 
 fn busy() -> Error {

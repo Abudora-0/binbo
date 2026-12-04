@@ -1,26 +1,51 @@
 import { useState } from "react";
-import { removeAccount, renameAccount, type Account, type GoogleClient } from "../api/rclone";
+import {
+  reconnectAccount,
+  removeAccount,
+  renameAccount,
+  type Account,
+  type GoogleClient,
+} from "../api/rclone";
 import { Dialog, NameDialog } from "../components/Dialog";
 import { driveStyle } from "../components/driveStyle";
 import { FolderIcon } from "../components/FolderIcon";
 import { formatSize } from "../format";
 import { freeText, totalText, usedPercent, type StorageMap, type StorageState } from "../useStorage";
+import type { SignIn } from "../useSignIn";
 import { AddAccount } from "./AddAccount";
 import { GoogleConnection } from "./GoogleConnection";
+import { SignInWaiting } from "./SignInWaiting";
 
 interface Props {
   accounts: Account[];
   storage: StorageMap;
+  problems: Record<number, string>;
   client: GoogleClient;
   ready: boolean;
+  signIn: SignIn;
   onClientSaved: () => void;
   onAccountsChanged: () => Promise<unknown>;
+  onAdded: (account: Account) => Promise<unknown>;
+  onReconnected: (id: number) => Promise<unknown>;
   onOpen: (id: number) => void;
 }
 
-export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, onAccountsChanged, onOpen }: Props) {
+export function DrivesScreen(props: Props) {
+  const { accounts, storage, problems, client, ready, signIn, onClientSaved, onAccountsChanged, onOpen } = props;
   const [renaming, setRenaming] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
+  const [reconnecting, setReconnecting] = useState<Account | null>(null);
+  const canSignIn = ready && client.hasSecret;
+
+  const reconnect = (id: number) =>
+    signIn.run(id, async () => {
+      try {
+        await reconnectAccount(id);
+      } finally {
+        // Its pairs may be waiting for review even when the last check failed.
+        await props.onReconnected(id);
+      }
+    });
 
   return (
     <>
@@ -47,8 +72,20 @@ export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, 
                   <div className="drive-buttons">
                     <button className="primary" onClick={() => onOpen(account.id)}>Browse</button>
                     <button onClick={() => setRenaming(account)}>Rename</button>
+                    <button onClick={() => setReconnecting(account)} disabled={!canSignIn || signIn.pending !== null}>
+                      Reconnect
+                    </button>
                     <button onClick={() => setRemoving(account)} disabled={!ready}>Remove</button>
                   </div>
+                  {signIn.pending?.target === account.id ? (
+                    <SignInWaiting link={signIn.link} />
+                  ) : (
+                    <DriveProblem
+                      message={
+                        signIn.failure?.target === account.id ? signIn.failure.message : problems[account.id]
+                      }
+                    />
+                  )}
                 </li>
               ))}
             </ul>
@@ -56,13 +93,7 @@ export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, 
         ) : (
           <p className="muted">Add your first Google account below.</p>
         )}
-        <AddAccount
-          disabled={!ready || !client.hasSecret}
-          onAdded={async (account) => {
-            await onAccountsChanged();
-            onOpen(account.id);
-          }}
-        />
+        <AddAccount disabled={!canSignIn} signIn={signIn} onAdded={props.onAdded} />
       </section>
 
       {/* Needed before the first sign-in. Afterwards it lives in Settings. */}
@@ -80,6 +111,20 @@ export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, 
           }}
           onClose={() => setRenaming(null)}
         />
+      )}
+      {reconnecting && (
+        <Dialog
+          title={`Reconnect ${reconnecting.displayName}?`}
+          submitLabel="Sign in again"
+          onSubmit={async () => {
+            // The card shows the wait, so the dialog need not stay open for it.
+            void reconnect(reconnecting.id);
+          }}
+          onClose={() => setReconnecting(null)}
+        >
+          <p>Your browser opens so you can sign in. Choose the same Google account as before.</p>
+          <p className="muted">Sync pairs and their history stay. Each pair waits for a new review before it runs.</p>
+        </Dialog>
       )}
       {removing && (
         <Dialog
@@ -100,6 +145,10 @@ export function DrivesScreen({ accounts, storage, client, ready, onClientSaved, 
       )}
     </>
   );
+}
+
+function DriveProblem({ message }: { message: string | undefined }) {
+  return message ? <p className="error" role="alert">{message}</p> : null;
 }
 
 function usedText(state: StorageState | undefined) {

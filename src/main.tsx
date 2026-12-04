@@ -10,6 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { TrayMenu } from "./screens/tray/TrayMenu";
 
 // Both windows load this page; the label says which one this is.
@@ -17,6 +18,8 @@ const Root = getCurrentWindow().label === "tray" ? TrayMenu : App;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Root />
+    <ErrorBoundary>
+      <Root />
+    </ErrorBoundary>
   </StrictMode>,
 );

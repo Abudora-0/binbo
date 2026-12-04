@@ -113,6 +113,16 @@ impl Client {
         Ok(())
     }
 
+    /// Answers rclone's sign-in listener as Google does after a refusal, which closes it.
+    pub async fn refuse_sign_in(&self, link: &str) -> Result<()> {
+        let refusal = link.replacen("/auth?", "/?error=access_denied&", 1);
+        match self.http.get(refusal).send().await {
+            Err(error) if error.is_connect() => Err(error.into()),
+            // The listener may close before it has finished replying.
+            _ => Ok(()),
+        }
+    }
+
     /// Caps uploads for the whole engine, in MB per second. 0 lifts the cap.
     pub async fn limit_uploads(&self, megabytes: u64) -> Result<()> {
         let rate = match megabytes {

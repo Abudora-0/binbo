@@ -24,7 +24,8 @@ import { pairState, shortPath, statusLine, whereText } from "./summary";
 /** The popup that opens from the tray icon. */
 export function TrayMenu() {
   useTheme(usePreferences().preferences?.theme);
-  const ready = useEngine().state === "ready";
+  const engine = useEngine();
+  const ready = engine.state === "ready";
   const desktop = useDesktop();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +84,9 @@ export function TrayMenu() {
         <Logo size={36} />
         <div>
           <div className="tray-name">binbo</div>
-          <div className="muted" role="status">{pairs && statusLine(pairs, desktop.paused)}</div>
+          <div className="muted" role="status">
+            {pairs && statusLine(pairs, desktop.paused, engine.state === "failed")}
+          </div>
         </div>
       </header>
 

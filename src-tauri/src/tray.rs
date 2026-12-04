@@ -44,7 +44,14 @@ impl Badge {
             Self::Paused
         } else if any(|view| view.progress.is_some()) {
             Self::Syncing
-        } else if engine_failed || any(|view| view.pair.last_status == Some(Outcome::Failed)) {
+        } else if engine_failed
+            || any(|view| {
+                matches!(
+                    view.pair.last_status,
+                    Some(Outcome::Failed | Outcome::Interrupted)
+                )
+            })
+        {
             Self::Problem
         } else if any(|view| {
             view.pair.last_status == Some(Outcome::Review)

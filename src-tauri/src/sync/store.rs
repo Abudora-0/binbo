@@ -131,6 +131,15 @@ impl Db {
         Ok(())
     }
 
+    pub(super) fn forget_reviews(&self, account_id: i64) -> Result<()> {
+        self.lock().execute(
+            "UPDATE folder_pairs SET reviewed_at = NULL, last_status = NULL
+             WHERE account_id = ?1",
+            [account_id],
+        )?;
+        Ok(())
+    }
+
     pub(super) fn delete_pair(&self, id: i64) -> Result<()> {
         self.lock()
             .execute("DELETE FROM folder_pairs WHERE id = ?1", [id])?;
@@ -187,6 +196,16 @@ impl Db {
              WHERE id = ?1",
             params![pair_id, status, report.status == Outcome::Review],
         )?;
+        if report.status == Outcome::Failed {
+            // Retries that keep failing the same way are one entry, not a full history.
+            transaction.execute(
+                "DELETE FROM sync_jobs
+                 WHERE id = (SELECT max(id) FROM sync_jobs WHERE pair_id = ?1 AND id < ?2)
+                   AND status = ?3 AND error_summary IS ?4
+                   AND files_added + files_updated + files_trashed = 0",
+                params![pair_id, job, status, report.error_summary],
+            )?;
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -204,7 +223,8 @@ impl Db {
         Ok(())
     }
 
-    /// Reviewed pairs whose scheduled check is due.
+    /// Reviewed pairs whose scheduled check is due. One that failed or was cut off
+    /// is tried again soon, since the cause is often a network that was not up yet.
     pub(super) fn due_pairs(&self) -> Result<Vec<i64>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
@@ -212,12 +232,19 @@ impl Db {
              WHERE enabled AND reviewed_at IS NOT NULL AND schedule != ?1
                AND (last_run_at IS NULL OR last_run_at <= strftime(
                        '%Y-%m-%dT%H:%M:%SZ', 'now',
-                       CASE schedule WHEN ?2 THEN '-1 hour' ELSE '-1 day' END))
+                       CASE WHEN last_status IN (?3, ?4) THEN '-15 minutes'
+                            WHEN schedule = ?2 THEN '-1 hour'
+                            ELSE '-1 day' END))
              ORDER BY id",
         )?;
         let ids = statement
             .query_map(
-                params![to_text(Schedule::Manual), to_text(Schedule::Hourly)],
+                params![
+                    to_text(Schedule::Manual),
+                    to_text(Schedule::Hourly),
+                    to_text(Outcome::Failed),
+                    to_text(Outcome::Interrupted),
+                ],
                 |row| row.get(0),
             )?
             .collect::<rusqlite::Result<_>>()?;
@@ -329,8 +356,13 @@ mod tests {
         db.update_pair(id, &settings, false).unwrap();
         assert!(db.due_pairs().unwrap().is_empty(), "never reviewed");
 
-        db.start_job(id).unwrap();
+        let job = db.start_job(id).unwrap();
         assert!(db.due_pairs().unwrap().is_empty(), "just ran");
+        let ok = Report {
+            status: Outcome::Ok,
+            ..Report::default()
+        };
+        db.finish_job(job, id, &ok).unwrap();
 
         let ran = |ago: &str| {
             db.lock()
@@ -352,6 +384,32 @@ mod tests {
         settings.schedule = Schedule::Manual;
         db.update_pair(id, &settings, false).unwrap();
         assert!(db.due_pairs().unwrap().is_empty());
+    }
+
+    #[test]
+    fn retries_failed_checks_soon_and_lists_them_once() {
+        let (_folder, db, id) = db_with_pair();
+        let mut settings = db.pair(id).unwrap().unwrap().settings;
+        settings.schedule = Schedule::Daily;
+        db.update_pair(id, &settings, false).unwrap();
+        let offline = Report {
+            status: Outcome::Failed,
+            error_summary: Some("offline".into()),
+            ..Report::default()
+        };
+        for _ in 0..3 {
+            let job = db.start_job(id).unwrap();
+            db.finish_job(job, id, &offline).unwrap();
+        }
+        assert_eq!(db.jobs(id, 10).unwrap().len(), 1);
+        assert!(db.due_pairs().unwrap().is_empty(), "just failed");
+        db.lock()
+            .execute(
+                "UPDATE folder_pairs SET last_run_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(db.due_pairs().unwrap(), [id]);
     }
 
     #[test]

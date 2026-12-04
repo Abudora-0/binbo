@@ -1,8 +1,9 @@
-import { formatSize } from "../format";
+import { formatSize, plural } from "../format";
 import type { ActiveTransfer, Transfers } from "../useTransfers";
 
-export function TransferList({ transfers: { transfers, cancel, dismiss } }: { transfers: Transfers }) {
-  if (transfers.length === 0) return null;
+export function TransferList({ transfers: list }: { transfers: Transfers }) {
+  const { transfers, waiting, cancel, cancelWaiting, dismiss } = list;
+  if (transfers.length === 0 && waiting === 0) return null;
   return (
     <section className="transfers" aria-label="Transfers">
       {transfers.map((transfer) => {
@@ -27,6 +28,14 @@ export function TransferList({ transfers: { transfers, cancel, dismiss } }: { tr
           </div>
         );
       })}
+      {waiting > 0 && (
+        <div className="transfer">
+          <div className="transfer-text">
+            <span className="muted">{plural(waiting, "more upload")} waiting</span>
+          </div>
+          <button onClick={cancelWaiting}>Cancel waiting</button>
+        </div>
+      )}
     </section>
   );
 }
@@ -36,9 +45,10 @@ function percent({ progress }: ActiveTransfer) {
 }
 
 function describe(transfer: ActiveTransfer) {
-  const { direction, progress } = transfer;
+  const { direction, progress, note } = transfer;
   const verb = direction === "upload" ? "Upload" : "Download";
   if (progress?.finished) return progress.success ? `${verb} finished` : `${verb} failed: ${progress.error}`;
+  if (note) return note;
   if (!progress?.totalBytes) return `${verb} starting…`;
   return `${verb}ing · ${formatSize(progress.bytes)} of ${formatSize(progress.totalBytes)}`;
 }
