@@ -7,3 +7,5 @@ src-tauri/binaries/
 .env
 .env.*
 rclone.conf
+site/download/
+.vercel

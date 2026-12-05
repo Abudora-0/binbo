@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Binbo setup guide</title>
+    <meta name="description" content="How to create the free Google app that Binbo signs in with." />
+    <link rel="icon" href="/assets/mark.svg" type="image/svg+xml" />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="navbar">
+      <div class="navbar-inner">
+        <a class="brand" href="/"><img src="/assets/mark.svg" width="32" height="32" alt="" /><span>binbo</span></a>
+        <div class="navbar-end">
+          <button class="theme-toggle" type="button" aria-label="Switch theme">
+            <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19" /></svg>
+            <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+          </button>
+          <a class="btn primary" href="/download">Download</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="doc-page">
+      <article>
+        <h1>Create your Google app</h1>
+        <span class="accent-bar"></span>
+        <p>
+          Binbo signs in with a Google app that you own, so nobody else sits between you and your
+          files. It takes about 10 minutes, costs nothing, and one app works for all your accounts.
+          Google renames its menus now and then, so a label may differ a little.
+        </p>
+
+        <h2>Make a project</h2>
+        <ol>
+          <li>Open the <a href="https://console.cloud.google.com/" rel="noopener">Google Cloud console</a> and sign in with any Google account you own.</li>
+          <li>In the project picker, choose <strong>New project</strong>, name it <code>Binbo</code> and select it.</li>
+          <li>Under <strong>APIs &amp; Services &gt; Library</strong>, find <strong>Google Drive API</strong> and press <strong>Enable</strong>.</li>
+        </ol>
+
+        <h2>Set up the consent screen</h2>
+        <ol>
+          <li>Open <strong>Google Auth Platform</strong> (also called <strong>OAuth consent screen</strong>) and press <strong>Get started</strong>.</li>
+          <li>Use <code>Binbo</code> as the app name and your own address as the support email.</li>
+          <li>Pick <strong>External</strong> as the audience, add your contact email, accept the policy and create it.</li>
+          <li>Under <strong>Data Access</strong>, choose <strong>Add or remove scopes</strong>, paste <code>https://www.googleapis.com/auth/drive</code> into the manual box, add it and save.</li>
+        </ol>
+
+        <h2>Publish it</h2>
+        <p>
+          Under <strong>Audience</strong>, press <strong>Publish app</strong> and confirm. The status
+          should read <strong>In production</strong>. While it says Testing, every sign-in expires
+          after 7 days. If the button is grey, fill in <strong>Branding</strong> first:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <tr><td>App name</td><td><code>Binbo</code></td></tr>
+            <tr><td>User support email</td><td>yours</td></tr>
+            <tr><td>Application home page</td><td><code>https://binbo-drive.vercel.app/</code></td></tr>
+            <tr><td>Privacy policy link</td><td><code>https://binbo-drive.vercel.app/privacy.html</code></td></tr>
+            <tr><td>Authorized domains</td><td><code>binbo-drive.vercel.app</code></td></tr>
+            <tr><td>Developer contact</td><td>yours</td></tr>
+          </table>
+        </div>
+        <p>Leave the logo and terms of service empty. You do not need to ask Google to verify an app for your own use.</p>
+
+        <h2>Create the client</h2>
+        <ol>
+          <li>Under <strong>Clients</strong>, press <strong>Create client</strong>.</li>
+          <li>Choose <strong>Desktop app</strong> and name it <code>Binbo desktop</code>.</li>
+          <li>Copy the client ID and client secret straight away. Newer consoles show the secret only once.</li>
+        </ol>
+
+        <h2>Sign in from Binbo</h2>
+        <ol>
+          <li>Paste both into <strong>Google connection</strong> and save. The secret goes into Windows Credential Manager.</li>
+          <li>Name the drive, for example <code>Personal</code>, and press <strong>Sign in with Google</strong>.</li>
+          <li>Google will say it has not verified this app, because it is yours. Choose <strong>Advanced</strong>, then <strong>Go to Binbo</strong>.</li>
+          <li>Tick the Drive permission if asked, and continue. Repeat for your other accounts.</li>
+        </ol>
+        <p>Try it with a spare Google account first, and never paste your client secret into a chat or a repository.</p>
+      </article>
+    </main>
+  </body>
+</html>

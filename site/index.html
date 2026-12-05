@@ -3,23 +3,433 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Binbo</title>
-    <style>
-      :root { color-scheme: light dark; }
-      body { max-width: 34rem; margin: 0 auto; padding: 3rem 1.25rem; font: 16px/1.6 system-ui, sans-serif; background: #f5f1d6; color: #14213d; }
-      a { color: #1f4fb0; }
-      @media (prefers-color-scheme: dark) {
-        body { background: #0f1a2e; color: #eef3ff; }
-        a { color: #8db6ff; }
-      }
-    </style>
+    <title>Binbo: all your Google Drives in one window</title>
+    <meta name="description" content="Binbo is a free Windows app that puts several Google Drive accounts side by side, shows the space left in each, and lets you review every change before a folder syncs." />
+    <meta property="og:title" content="Binbo: all your Google Drives in one window" />
+    <meta property="og:description" content="A free Windows app for several Google Drive accounts. Browse, preview and sync, with a dry run before anything changes." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://binbo-drive.vercel.app/" />
+    <meta property="og:image" content="https://binbo-drive.vercel.app/assets/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/assets/mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="/assets/fonts/young-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/fonts/schibsted-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" type="module"></script>
   </head>
   <body>
-    <h1>Binbo</h1>
-    <p>
-      Binbo is a personal Windows desktop app for managing several Google Drive accounts in one
-      place: browsing files, checking storage and keeping local folders in step with Drive folders.
-    </p>
-    <p><a href="privacy.html">Privacy policy</a></p>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 100 100">
+        <g transform="translate(16 8) rotate(-9 13 50)">
+          <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-left)" />
+          <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".5" />
+          <path d="M6 18H20M6 24H20M6 30H14" style="stroke: var(--logo-file-left-lines)" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none" />
+        </g>
+        <g transform="translate(58 8) rotate(9 13 50)">
+          <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-right)" />
+          <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55" />
+          <path d="M6 18H20M6 24H20M6 30H14" stroke="#1f3a8a" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none" />
+        </g>
+        <g transform="translate(37 2)">
+          <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-middle)" />
+          <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55" />
+          <path d="M6 18H20M6 24H20M6 30H14" stroke="#2b2100" stroke-opacity=".65" stroke-width="2.2" stroke-linecap="round" fill="none" />
+        </g>
+        <rect x="12" y="46" width="76" height="46" rx="7" style="fill: var(--logo-body)" />
+        <rect x="8" y="40" width="84" height="12" rx="6" style="fill: var(--logo-rim)" />
+        <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity=".9" />
+      </symbol>
+    </svg>
+
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="navbar">
+      <div class="navbar-inner">
+        <a class="brand" href="/">
+          <svg width="34" height="34"><use href="#mark" /></svg>
+          <span>binbo</span>
+        </a>
+        <nav class="nav" aria-label="Sections">
+          <a href="#preview">Preview</a>
+          <a href="#review">Review</a>
+          <a href="#sync">Sync</a>
+          <a href="#background">Background</a>
+          <a href="#specs">Specs</a>
+        </nav>
+        <div class="navbar-end">
+          <button class="theme-toggle" type="button" aria-label="Switch theme">
+            <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19" /></svg>
+            <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+          </button>
+          <a class="btn primary" href="#download">Download</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="hero-copy">
+          <h1>Every Google Drive you have, in one window.</h1>
+          <p class="lede">
+            Binbo is a free Windows app for anyone juggling a personal, a university and a work
+            account. Switch between them like folders, see the space left in each, and check every
+            change before anything syncs.
+          </p>
+          <div class="actions">
+            <a class="btn primary big" href="/download">Download for Windows</a>
+            <a class="btn big" href="#review">Try the safety check</a>
+          </div>
+          <p class="fine">Version 1.0.0, 21 MB. Windows 10 and 11, 64-bit.</p>
+        </div>
+
+        <button class="bin" type="button" aria-label="Drop the files into the bin again">
+          <svg viewBox="0 -22 100 118" aria-hidden="true">
+            <g class="doc doc-left">
+              <g transform="translate(16 8) rotate(-9 13 50)">
+                <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-left)" />
+                <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".5" />
+                <path d="M6 18H20M6 24H20M6 30H14" style="stroke: var(--logo-file-left-lines)" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none" />
+              </g>
+            </g>
+            <g class="doc doc-right">
+              <g transform="translate(58 8) rotate(9 13 50)">
+                <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-right)" />
+                <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55" />
+                <path d="M6 18H20M6 24H20M6 30H14" stroke="#1f3a8a" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none" />
+              </g>
+            </g>
+            <g class="doc doc-middle">
+              <g transform="translate(37 2)">
+                <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-middle)" />
+                <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55" />
+                <path d="M6 18H20M6 24H20M6 30H14" stroke="#2b2100" stroke-opacity=".65" stroke-width="2.2" stroke-linecap="round" fill="none" />
+              </g>
+            </g>
+            <g class="box">
+              <rect x="12" y="46" width="76" height="46" rx="7" style="fill: var(--logo-body)" />
+              <rect x="8" y="40" width="84" height="12" rx="6" style="fill: var(--logo-rim)" />
+              <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity=".9" />
+            </g>
+          </svg>
+        </button>
+
+        <figure class="window" id="demo">
+          <div class="titlebar" aria-hidden="true">
+            <svg width="16" height="16"><use href="#mark" /></svg>
+            <span>Binbo</span>
+            <span class="caption-buttons"><i class="cb-min"></i><i class="cb-max"></i><i class="cb-close"></i></span>
+          </div>
+          <div class="appnav" aria-hidden="true">
+            <span class="brand small"><svg width="26" height="26"><use href="#mark" /></svg>binbo</span>
+            <span class="appnav-item on">Files</span>
+            <span class="appnav-item">Sync pairs <b>1</b></span>
+            <span class="appnav-item">Drives</span>
+            <span class="appnav-item">Settings</span>
+            <span class="total"><span><strong id="total-free"></strong> in 3 drives</span><span class="total-bar" id="total-bar"></span></span>
+          </div>
+          <div class="workspace" id="workspace">
+            <div class="tabs" id="tabs" role="group" aria-label="Drives"></div>
+            <div class="panel browser">
+              <div class="browser-main">
+                <div class="crumbs" id="crumbs"></div>
+                <h2 class="browser-title" id="folder-title"></h2>
+                <span class="accent-bar"></span>
+                <ul class="files" id="files"></ul>
+              </div>
+              <aside class="selected" id="selected" aria-live="polite"></aside>
+            </div>
+          </div>
+          <figcaption>A working sketch of the file browser, with made-up files. Switch drives or pick a file.</figcaption>
+        </figure>
+      </section>
+
+      <div class="cabinet" id="cabinet">
+        <span class="anchor" id="preview"></span>
+        <section class="folder d0" style="--i: 0" aria-labelledby="preview-title">
+          <a class="folder-tab" href="#preview">Preview</a>
+          <div class="folder-body">
+            <div class="folder-copy">
+              <h2 id="preview-title">Look inside before you download</h2>
+              <span class="accent-bar"></span>
+              <p>
+                Double-click a file or press Enter. Images, PDFs, video, audio and text open right
+                there, and the arrow keys move on to the next one.
+              </p>
+              <p>
+                Google Docs, Sheets and Slides open in your browser, where they live. Upload,
+                download, rename, move and trash work from the same screen.
+              </p>
+              <p>
+                Every drive shows its Google address, so you always know whose folder you are in.
+              </p>
+            </div>
+            <div class="demo preview-demo">
+              <div class="kinds" id="kinds" role="group" aria-label="Pick a file to preview"></div>
+              <div class="stage" id="stage" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+
+        <span class="anchor" id="review"></span>
+        <section class="folder d2" style="--i: 1" aria-labelledby="review-title">
+          <a class="folder-tab" href="#review">Review</a>
+          <div class="folder-body">
+            <div class="folder-copy">
+              <h2 id="review-title">Nothing changes until you say so</h2>
+              <span class="accent-bar"></span>
+              <p>
+                A new folder pair starts with a dry run. You get the full list of what would be
+                added, updated or removed, and nothing moves until you confirm it.
+              </p>
+              <p>
+                Removed files go to the Drive trash or the Recycle Bin, never straight to oblivion.
+                If a sync would remove more than 20% of a pair (or the 10% or 30% you pick), Binbo
+                stops and makes you type it out.
+              </p>
+              <p class="try">Switch the scenario and try to get past it.</p>
+            </div>
+            <div class="demo review-demo">
+              <div class="chips" role="group" aria-label="Scenario">
+                <button type="button" class="chip" data-scenario="normal" aria-pressed="true">A normal day</button>
+                <button type="button" class="chip" data-scenario="emptied" aria-pressed="false">The folder got emptied</button>
+              </div>
+              <div class="route">
+                <span class="path">D:\Documents\Thesis</span>
+                <span class="direction">One-way up</span>
+                <span class="path"><svg class="mini-folder d1" viewBox="0 5 30 26"><use href="#folder" /></svg>University /Thesis</span>
+              </div>
+              <div class="tiles">
+                <div class="tile add"><span>To add</span><strong id="tile-add">0</strong></div>
+                <div class="tile update"><span>To update</span><strong id="tile-update">0</strong></div>
+                <div class="tile trash"><span>To Drive trash</span><strong id="tile-trash">0</strong></div>
+              </div>
+              <div class="alarm" id="alarm" role="alert" hidden>
+                <strong>Sync paused by the safety check</strong>
+                <p>
+                  41 of 48 files in this pair would be removed from the drive. That is 85%, above the
+                  20% limit. This usually means the local folder moved, was emptied, or is on a drive
+                  that is not connected.
+                </p>
+              </div>
+              <ul class="changes" id="changes"></ul>
+              <form class="confirm" id="confirm">
+                <label class="check" id="ack">
+                  <input type="checkbox" id="ack-box" />
+                  <span>I understand 2 files will move to the Drive trash. I can restore them from there for 30 days.</span>
+                </label>
+                <label class="phrase" id="phrase" hidden>
+                  <span>To go ahead anyway, type <code>DELETE 41</code></span>
+                  <input type="text" id="phrase-box" autocomplete="off" spellcheck="false" />
+                </label>
+                <div class="confirm-end">
+                  <div class="progress" id="progress" hidden><span></span></div>
+                  <p id="outcome" role="status"></p>
+                  <button type="submit" class="btn primary" id="go" disabled>Sync 17 changes</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <span class="anchor" id="sync"></span>
+        <section class="folder d1" style="--i: 2" aria-labelledby="sync-title">
+          <a class="folder-tab" href="#sync">Sync</a>
+          <div class="folder-body">
+            <div class="folder-copy">
+              <h2 id="sync-title">Pick a direction for each folder</h2>
+              <span class="accent-bar"></span>
+              <div class="modes" role="radiogroup" aria-label="Direction">
+                <button type="button" role="radio" class="mode" data-mode="up" aria-checked="true"><strong>One-way up</strong><span class="tag">Default</span></button>
+                <button type="button" role="radio" class="mode" data-mode="down" aria-checked="false" tabindex="-1"><strong>One-way down</strong><span class="tag">Safe</span></button>
+                <button type="button" role="radio" class="mode" data-mode="two" aria-checked="false" tabindex="-1"><strong>Two-way</strong><span class="tag">Advanced</span></button>
+              </div>
+              <p class="label" id="schedule-label">When to check for changes</p>
+              <div class="chips" role="group" aria-labelledby="schedule-label">
+                <button type="button" class="chip" data-schedule="manual" aria-pressed="true">Manual only</button>
+                <button type="button" class="chip" data-schedule="hourly" aria-pressed="false">Every hour</button>
+                <button type="button" class="chip" data-schedule="daily" aria-pressed="false">Every day</button>
+              </div>
+            </div>
+            <div class="demo sync-demo">
+              <div class="flow" id="flow" data-mode="up" aria-hidden="true">
+                <div class="end">
+                  <svg class="big-folder d0" viewBox="0 5 30 26"><use href="#folder" /></svg>
+                  <span>This PC</span>
+                </div>
+                <div class="lane">
+                  <i class="packet up p1"></i><i class="packet up p2"></i><i class="packet up p3"></i>
+                  <i class="packet down p1"></i><i class="packet down p2"></i><i class="packet down p3"></i>
+                </div>
+                <div class="end">
+                  <svg class="big-folder d1" viewBox="0 5 30 26"><use href="#folder" /></svg>
+                  <span>University</span>
+                </div>
+              </div>
+              <div class="plain" aria-live="polite">
+                <p class="sentence" id="sentence"></p>
+                <p id="consequence"></p>
+                <p id="timing"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <span class="anchor" id="background"></span>
+        <section class="folder d3" style="--i: 3" aria-labelledby="background-title">
+          <a class="folder-tab" href="#background">Background</a>
+          <div class="folder-body">
+            <div class="folder-copy">
+              <h2 id="background-title">Close the window. It keeps watch.</h2>
+              <span class="accent-bar"></span>
+              <p>
+                Binbo stays in the tray, runs your hourly and daily checks, and can tell you when one
+                needs a look. Ctrl Alt B brings it back. Starting with Windows is your choice and
+                stays off until you turn it on.
+              </p>
+              <p>
+                With the free <a href="https://winfsp.dev/" rel="noopener">WinFsp</a> driver you can
+                also give a drive its own letter in File Explorer.
+              </p>
+              <p class="label" id="states-label">The tray icon changes shape as well as color</p>
+              <div class="states" role="group" aria-labelledby="states-label">
+                <button type="button" data-state="in-step" aria-pressed="true"><img src="/assets/tray/in-step.svg" alt="" />In step</button>
+                <button type="button" data-state="syncing" aria-pressed="false"><img src="/assets/tray/syncing.svg" alt="" />Syncing</button>
+                <button type="button" data-state="review" aria-pressed="false"><img src="/assets/tray/review.svg" alt="" />Review</button>
+                <button type="button" data-state="problem" aria-pressed="false"><img src="/assets/tray/problem.svg" alt="" />Problem</button>
+                <button type="button" data-state="paused" aria-pressed="false"><img src="/assets/tray/paused.svg" alt="" />Paused</button>
+              </div>
+            </div>
+            <div class="demo tray-demo">
+              <div class="tray" id="tray">
+                <div class="tray-head">
+                  <svg width="34" height="34"><use href="#mark" /></svg>
+                  <div><strong>binbo</strong><span id="tray-status" role="status"></span></div>
+                </div>
+                <div class="tray-drives">
+                  <span><svg class="mini-folder d0" viewBox="0 5 30 26"><use href="#folder" /></svg><span>Personal<small>8.4 GB free</small></span></span>
+                  <span><svg class="mini-folder d1" viewBox="0 5 30 26"><use href="#folder" /></svg><span>University<small>61.2 GB free</small></span></span>
+                  <span><svg class="mini-folder d2" viewBox="0 5 30 26"><use href="#folder" /></svg><span>Work<small>3.1 GB free</small></span></span>
+                </div>
+                <ul class="tray-pairs" id="tray-pairs"></ul>
+                <div class="tray-actions">
+                  <button type="button" class="btn primary" id="sync-all">Sync all</button>
+                  <button type="button" class="btn" id="pause-all">Pause all</button>
+                </div>
+              </div>
+              <div class="taskbar" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8l4-4 4 4" /></svg>
+                <img id="tray-icon" src="/assets/tray/in-step.svg" alt="" />
+                <span class="clock">14:05<br />12/05/2026</span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div class="cabinet-end"></div>
+      </div>
+
+      <section class="between" aria-labelledby="between-title">
+        <h2 id="between-title">Nothing sits between you and Google</h2>
+        <p class="lede">
+          Binbo has no server, no account of its own and no analytics. It signs in with a Google app
+          that you create, so the keys are yours.
+        </p>
+        <div class="wire">
+          <div class="node">
+            <svg width="56" height="56"><use href="#mark" /></svg>
+            <h3>Your PC</h3>
+            <p>
+              Binbo drives a bundled copy of rclone that only listens on your own machine, with a new
+              password at every launch.
+            </p>
+          </div>
+          <div class="line" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="node">
+            <span class="node-folders" aria-hidden="true">
+              <svg class="d0" viewBox="0 5 30 26"><use href="#folder" /></svg>
+              <svg class="d1" viewBox="0 5 30 26"><use href="#folder" /></svg>
+              <svg class="d2" viewBox="0 5 30 26"><use href="#folder" /></svg>
+            </span>
+            <h3>Your Google Drives</h3>
+            <p>
+              Files travel straight between the two. Sign-ins are kept encrypted, and your client
+              secret lives in Windows Credential Manager.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="specs" id="specs" aria-labelledby="specs-title">
+        <h2 id="specs-title">Specifications</h2>
+        <span class="accent-bar"></span>
+        <dl>
+          <div><dt>System</dt><dd>Windows 10 or 11, 64-bit, with WebView2 (already part of Windows 11)</dd></div>
+          <div><dt>Download</dt><dd>21 MB installer. Installs for the current user, no admin rights</dd></div>
+          <div><dt>Price</dt><dd>Free</dd></div>
+          <div><dt>Built with</dt><dd>Tauri 2, Rust and React, on top of rclone 1.74.3 (included)</dd></div>
+          <div><dt>Accounts</dt><dd>Several Google Drive accounts, each with its own color and storage bar</dd></div>
+          <div><dt>Files</dt><dd>Browse 25 or 50 at a time. Upload, download, rename, move, trash, new folder</dd></div>
+          <div><dt>Preview</dt><dd>Images up to 40 MB, PDFs up to 60 MB, video and audio streamed, text</dd></div>
+          <div><dt>Sync</dt><dd>One-way up, one-way down or two-way. Manual, hourly or daily</dd></div>
+          <div><dt>Speed</dt><dd>1 to 8 files at once (4 by default). Upload limit of 1, 5 or 10 MB/s, or none</dd></div>
+          <div><dt>Safety</dt><dd>Dry run before the first sync, deletions to trash, mass-delete limit</dd></div>
+          <div><dt>Look</dt><dd>Light, dark, or whatever Windows is set to</dd></div>
+          <div><dt>Optional</dt><dd>WinFsp, only if you want drives mounted as letters</dd></div>
+        </dl>
+      </section>
+
+      <section class="download" id="download" aria-labelledby="download-title">
+        <div class="download-inner">
+          <div class="get">
+            <svg class="get-mark" width="104" height="104"><use href="#mark" /></svg>
+            <h2 id="download-title">Get Binbo 1.0.0</h2>
+            <a class="btn primary big" href="/download">Download the installer</a>
+            <p class="fine">Binbo_1.0.0_x64-setup.exe, 21 MB</p>
+            <div class="hash">
+              <span>SHA-256</span>
+              <code id="sha">dc1728aacc40adc55b82c8b49141c645854faaed0a14553cdf2c8eb823c84715</code>
+              <button type="button" class="btn" id="copy-sha">Copy</button>
+            </div>
+          </div>
+          <ol class="first-run">
+            <li>
+              <h3>Run the installer</h3>
+              <p>
+                It is not code signed yet, so Windows SmartScreen warns you the first time. Choose
+                <strong>More info</strong>, then <strong>Run anyway</strong>.
+              </p>
+            </li>
+            <li>
+              <h3>Make your own Google app</h3>
+              <p>
+                About 10 minutes, free, and only once. Binbo walks you through it, and so does the
+                <a href="/setup">setup guide</a>.
+              </p>
+            </li>
+            <li>
+              <h3>Add your drives</h3>
+              <p>Name each one, sign in with Google, and it shows up as a new tab.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="brand small"><svg width="24" height="24"><use href="#mark" /></svg>binbo</span>
+      <nav aria-label="Footer">
+        <a href="/setup">Setup guide</a>
+        <a href="/privacy.html">Privacy policy</a>
+        <a href="https://rclone.org/" rel="noopener">rclone</a>
+      </nav>
+      <p>Built on rclone. Not affiliated with or endorsed by Google.</p>
+    </footer>
+
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="folder" viewBox="0 5 30 26">
+        <path d="M2 9a2 2 0 0 1 2-2h8l3 3h11a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" style="fill: var(--drive-icon)" />
+        <path d="M2 15h26v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="#fff" fill-opacity=".28" />
+      </symbol>
+    </svg>
   </body>
 </html>

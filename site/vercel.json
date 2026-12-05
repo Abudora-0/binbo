@@ -1,0 +1,10 @@
+{
+  "cleanUrls": true,
+  "redirects": [{ "source": "/download", "destination": "/download/Binbo_1.0.0_x64-setup.exe", "permanent": false }],
+  "headers": [
+    {
+      "source": "/assets/fonts/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ]
+}
