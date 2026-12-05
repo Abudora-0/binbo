@@ -75,8 +75,17 @@ impl Badge {
         }
     }
 
-    fn tooltip(self) -> &'static str {
+    fn tooltip(self, pairs: &[PairView]) -> &'static str {
         match self {
+            // The icon is also calm when there is simply nothing to report.
+            Self::InStep if pairs.is_empty() => "Binbo: nothing to sync yet",
+            Self::InStep
+                if pairs
+                    .iter()
+                    .any(|view| view.pair.last_status != Some(Outcome::Ok)) =>
+            {
+                "Binbo: not everything is synced"
+            }
             Self::InStep => "Binbo: in step",
             Self::Syncing => "Binbo: syncing",
             Self::Review => "Binbo: needs your review",
@@ -118,7 +127,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Popup::default());
     TrayIconBuilder::with_id(ICON_ID)
         .icon(Image::from_bytes(Badge::InStep.picture())?)
-        .tooltip(Badge::InStep.tooltip())
+        .tooltip("Binbo")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button_state: MouseButtonState::Up,
@@ -133,10 +142,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn show_badge(app: &AppHandle, badge: Badge) -> tauri::Result<()> {
+pub fn show_badge(app: &AppHandle, badge: Badge, pairs: &[PairView]) -> tauri::Result<()> {
     if let Some(tray) = app.tray_by_id(ICON_ID) {
         tray.set_icon(Some(Image::from_bytes(badge.picture())?))?;
-        tray.set_tooltip(Some(badge.tooltip()))?;
+        tray.set_tooltip(Some(badge.tooltip(pairs)))?;
     }
     Ok(())
 }
@@ -312,6 +321,19 @@ mod tests {
         assert_eq!(Badge::of(false, false, &both), Badge::Problem);
         assert_eq!(Badge::of(false, true, &[]), Badge::Problem);
         assert_eq!(Badge::of(true, true, &both), Badge::Paused);
+    }
+
+    #[test]
+    fn the_tooltip_says_in_step_only_when_every_pair_is() {
+        let fine = || view(Schedule::Manual, true, Some(Outcome::Ok));
+        let tooltip = |pairs: &[PairView]| Badge::InStep.tooltip(pairs);
+
+        assert_eq!(tooltip(&[]), "Binbo: nothing to sync yet");
+        assert_eq!(tooltip(&[fine()]), "Binbo: in step");
+        let unrun = [fine(), view(Schedule::Manual, false, None)];
+        assert_eq!(tooltip(&unrun), "Binbo: not everything is synced");
+        let cancelled = [view(Schedule::Manual, true, Some(Outcome::Cancelled))];
+        assert_eq!(tooltip(&cancelled), "Binbo: not everything is synced");
     }
 
     #[test]

@@ -160,7 +160,7 @@ fn refresh_badge(app: &AppHandle) {
     match state.sync.pairs() {
         Ok(pairs) => {
             let badge = Badge::of(state.sync.paused(), failed, &pairs);
-            log_failure("tray badge", tray::show_badge(app, badge));
+            log_failure("tray badge", tray::show_badge(app, badge, &pairs));
         }
         Err(error) => log::warn!("tray badge: {error}"),
     }
