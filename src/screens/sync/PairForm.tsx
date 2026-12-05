@@ -76,10 +76,14 @@ export function PairForm(props: Props) {
   ) : (
     "A folder"
   );
-  const there = (
+  const there = remotePath ? (
     <>
       {account.displayName} <PathText path={remoteLabel(remotePath)} />
     </>
+  ) : mode === "one_way_down" ? (
+    <>All of {account.displayName}</>
+  ) : (
+    <>a folder in {account.displayName}</>
   );
 
   return (

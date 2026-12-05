@@ -33,6 +33,7 @@ impl Error {
             Error::Http(error) if error.is_timeout() => {
                 Some("The sync engine took too long to answer. Try again.")
             }
+            Error::Http(_) => Some("Binbo lost contact with the sync engine. Try again."),
             _ => None,
         };
         explanation.map_or_else(|| self.to_string(), str::to_owned)

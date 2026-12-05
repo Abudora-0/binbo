@@ -63,7 +63,8 @@ pub fn check(
         let writes_local = settings.mode.writes_local() || theirs.mode.writes_local();
         if writes_local && overlaps(&local, Path::new(&theirs.local_path)) {
             return refuse(format!(
-                "{shown} overlaps the pair for {}, and one of them changes files there.",
+                "{shown} shares files with the pair for {}. A folder that a pair changes \
+                 cannot belong to a second pair.",
                 theirs.local_path
             ));
         }
@@ -72,7 +73,8 @@ pub fn check(
             && remote_overlaps(&remote, &theirs.remote_path)
         {
             return refuse(format!(
-                "/{remote} overlaps the pair for /{}, and one of them changes files there.",
+                "/{remote} shares files with the pair for /{}. A folder that a pair changes \
+                 cannot belong to a second pair.",
                 theirs.remote_path
             ));
         }

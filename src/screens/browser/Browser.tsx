@@ -209,7 +209,7 @@ export function Browser(props: Props) {
             />
             <p className="muted file-foot">
               {checkedCount > 0
-                ? `${checkedCount} selected. Actions apply to the highlighted file today; bulk actions come with multi-select.`
+                ? `${checkedCount} ticked. Actions still apply only to the highlighted item.`
                 : rows.length === 0
                   ? "This folder is empty."
                   : `${countText(paging.start, paging.visible.length, rows.length)} · Google-native files open in your browser`}

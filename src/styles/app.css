@@ -493,6 +493,10 @@ button.file-name {
 }
 
 .selected {
+  /* Stays in reach while a long list scrolls past. */
+  position: sticky;
+  top: 16px;
+  align-self: flex-start;
   display: flex;
   flex: 1 1 280px;
   flex-direction: column;

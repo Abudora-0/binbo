@@ -53,7 +53,10 @@ export function progressText(progress: SyncProgress, mode: Mode): string {
   if (progress.phase === "removing") return `Moving removed files to the ${trashName(mode)}`;
   if (progress.totalFiles === 0) return "Finishing up";
   const done = Math.min(progress.files, progress.totalFiles);
-  return `Copying ${done} of ${plural(progress.totalFiles, "file")} · ${formatSize(progress.bytes)}`;
+  const copied = progress.totalBytes
+    ? `${formatSize(Math.min(progress.bytes, progress.totalBytes))} of ${formatSize(progress.totalBytes)}`
+    : formatSize(progress.bytes);
+  return `Copying ${done} of ${plural(progress.totalFiles, "file")} · ${copied}`;
 }
 
 export function jobText(job: SyncJob, mode: Mode): string {

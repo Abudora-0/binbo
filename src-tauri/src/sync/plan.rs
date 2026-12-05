@@ -219,7 +219,10 @@ async fn check_drive_folder(engine: &Engine, drive: &Root, settings: &Settings) 
     let reason = match (folders.len(), files.len()) {
         (1, _) => return Ok(()),
         (0, 0) if settings.mode == Mode::OneWayUp => return Ok(()),
-        (0, 0) => format!("/{path} is not in the drive. It may have been moved or renamed."),
+        (0, 0) => format!(
+            "/{path} is not in the drive. Create it there first, or choose it again if it \
+             was moved or renamed."
+        ),
         (0, _) => format!("/{path} in the drive is a file. Choose a folder."),
         _ => format!(
             "Several folders in the drive are called {name}. Rename them on \
