@@ -1,5 +1,5 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   createFolder,
   downloadItem,
@@ -25,6 +25,7 @@ import type { Transfers } from "../../useTransfers";
 import { FileTable } from "./FileTable";
 import { MountDialog, MountStrip } from "./Mounting";
 import { MoveDialog } from "./MoveDialog";
+import { Pager, usePaging } from "./paging";
 import { SelectedPanel, type Action } from "./SelectedPanel";
 import { useFolder } from "./useFolder";
 import { forgetCounts, useFolderCounts } from "./useFolderCounts";
@@ -49,12 +50,16 @@ type Open = { dialog: "new-folder" | "mount" } | { dialog: "rename" | "move" | "
 export function Browser(props: Props) {
   const { account, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged } = props;
   const { entries, error, loading } = useFolder(account.id, path, revision);
-  const countOf = useFolderCounts(account.id, path, entries);
   const rows = useMemo(
     // Drive allows two items with one name, so rows are told apart by id.
     () => sortEntries(entries ?? []).map((entry, index) => ({ key: entry.id ?? `${entry.name}:${index}`, entry })),
     [entries],
   );
+  const paging = usePaging(`${account.id}:${path}`, rows);
+  // Only folders on screen are counted, as each count is a Drive request.
+  const onScreen = useMemo(() => paging.visible.map((row) => row.entry), [paging.visible]);
+  const countOf = useFolderCounts(account.id, path, onScreen);
+  const list = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<Open>(null);
@@ -133,6 +138,12 @@ export function Browser(props: Props) {
     }
   }
 
+  const turnTo = (page: number) => {
+    setFocused(null);
+    if (list.current!.getBoundingClientRect().top < 0) list.current!.scrollIntoView();
+    paging.goTo(page);
+  };
+
   const toggle = (key: string) => {
     const next = new Set(checked);
     if (!next.delete(key)) next.add(key);
@@ -184,9 +195,9 @@ export function Browser(props: Props) {
         {error && <p className="error" role="alert">{error}</p>}
         {!entries && !error && <p className="muted" role="status">Loading…</p>}
         {entries && (
-          <>
+          <div ref={list}>
             <FileTable
-              rows={rows}
+              rows={paging.visible}
               focused={focused}
               checked={checked}
               countOf={countOf}
@@ -201,9 +212,10 @@ export function Browser(props: Props) {
                 ? `${checkedCount} selected. Actions apply to the highlighted file today; bulk actions come with multi-select.`
                 : rows.length === 0
                   ? "This folder is empty."
-                  : `${plural(rows.length, "item")} · Google-native files open in your browser`}
+                  : `${countText(paging.start, paging.visible.length, rows.length)} · Google-native files open in your browser`}
             </p>
-          </>
+            <Pager paging={{ ...paging, goTo: turnTo }} />
+          </div>
         )}
       </div>
 
@@ -264,4 +276,8 @@ export function Browser(props: Props) {
       )}
     </section>
   );
+}
+
+function countText(start: number, shown: number, total: number) {
+  return shown === total ? plural(total, "item") : `${start + 1} to ${start + shown} of ${total} items`;
 }
