@@ -55,6 +55,7 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX sync_jobs_by_pair ON sync_jobs (pair_id, id);
     ",
+    "ALTER TABLE accounts ADD COLUMN email TEXT;",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,10 +67,12 @@ pub struct Account {
     pub provider: String,
     pub color_slot: i64,
     pub created_at: String,
+    /// The Google account signed in to, once Google has said.
+    pub email: Option<String>,
 }
 
 const ACCOUNT_COLUMNS: &str =
-    "id, display_name, rclone_remote_name, provider, color_slot, created_at";
+    "id, display_name, rclone_remote_name, provider, color_slot, created_at, email";
 
 impl Account {
     fn from_row(row: &Row) -> rusqlite::Result<Self> {
@@ -80,6 +83,7 @@ impl Account {
             provider: row.get(3)?,
             color_slot: row.get(4)?,
             created_at: row.get(5)?,
+            email: row.get(6)?,
         })
     }
 }
@@ -137,6 +141,14 @@ impl Db {
         self.lock().execute(
             "UPDATE accounts SET display_name = ?2 WHERE id = ?1",
             params![id, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_account_email(&self, id: i64, email: Option<&str>) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET email = ?2 WHERE id = ?1",
+            params![id, email],
         )?;
         Ok(())
     }
@@ -234,6 +246,19 @@ mod tests {
         );
         db.delete_account(account.id).unwrap();
         assert!(db.accounts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_google_address_is_kept_and_forgotten() {
+        let db = db();
+        let account = db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        assert_eq!(account.email, None);
+        let email = || db.account(account.id).unwrap().unwrap().email;
+        db.set_account_email(account.id, Some("me@example.com"))
+            .unwrap();
+        assert_eq!(email().as_deref(), Some("me@example.com"));
+        db.set_account_email(account.id, None).unwrap();
+        assert_eq!(email(), None);
     }
 
     #[test]

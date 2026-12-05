@@ -16,6 +16,7 @@ import { SettingsScreen } from "./screens/settings/SettingsScreen";
 import { SyncScreen } from "./screens/sync/SyncScreen";
 import { useTheme } from "./theme";
 import { useDesktop } from "./useDesktop";
+import { useEmails } from "./useEmails";
 import { useEngine } from "./useEngine";
 import { useMounts } from "./useMounts";
 import { usePairs } from "./usePairs";
@@ -24,6 +25,8 @@ import { useSignIn } from "./useSignIn";
 import { freeText, useStorage } from "./useStorage";
 import { useSubscription } from "./useSubscription";
 import { useTransfers } from "./useTransfers";
+
+const NONE: Account[] = [];
 
 export function App() {
   const settings = usePreferences();
@@ -72,6 +75,7 @@ export function App() {
     void loadAccounts();
   }, [loadClient, loadAccounts]);
   useEffect(load, [load]);
+  useEmails(accounts ?? NONE, ready, loadAccounts);
 
   const active = accounts?.find((account) => account.id === activeId) ?? accounts?.[0];
   const shown: Section = active || section === "settings" ? section : "drives";
@@ -142,6 +146,7 @@ export function App() {
             onAdded={added}
             onReconnected={reconnected}
             onOpen={openDrive}
+            onOpenSetup={() => openSection("settings")}
           />
         )}
 
@@ -166,6 +171,8 @@ export function App() {
             onChange={(changes) => void settings.change(changes)}
             client={client}
             connected={accounts.some((account) => typeof storage[account.id] === "object")}
+            drives={accounts.length}
+            onOpenDrives={() => openSection("drives")}
             onClientSaved={loadClient}
             engine={engine}
             shortcut={desktop.shortcut}

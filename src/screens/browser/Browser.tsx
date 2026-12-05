@@ -16,6 +16,7 @@ import {
   type Pair,
 } from "../../api/rclone";
 import { Dialog, NameDialog } from "../../components/Dialog";
+import { AccountEmail } from "../../components/AccountEmail";
 import { DriveBadge } from "../../components/DriveBadge";
 import { driveStyle } from "../../components/driveStyle";
 import { FolderIcon } from "../../components/FolderIcon";
@@ -214,6 +215,7 @@ export function Browser(props: Props) {
         <p className="browser-meta">
           {/* At the top of a drive the title already names it. */}
           {segments.length > 0 && <DriveBadge account={account} />}
+          <AccountEmail account={account} />
           <span className="muted">
             {entries ? `${plural(rows.length, "item")} here · ` : ""}
             {free} on this drive

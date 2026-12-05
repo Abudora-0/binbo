@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import type { Account, Mode, PairSettings, Schedule } from "../../api/rclone";
 import { Dialog } from "../../components/Dialog";
 import { driveStyle } from "../../components/driveStyle";
+import { AccountEmail } from "../../components/AccountEmail";
 import { FolderIcon } from "../../components/FolderIcon";
 import { Icon } from "../../components/Icon";
 import { FolderPicker } from "../../components/FolderPicker";
@@ -110,6 +111,7 @@ export function PairForm(props: Props) {
                     <FolderIcon slot={a.colorSlot} />
                     {a.displayName}
                   </span>
+                  <AccountEmail account={a} />
                   <span className="muted">{freeText(storage[a.id])}</span>
                 </button>
               ))}

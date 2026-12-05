@@ -68,6 +68,7 @@ pub fn run() {
             commands::list_accounts,
             commands::connect_account,
             commands::reconnect_account,
+            commands::identify_account,
             commands::cancel_sign_in,
             commands::sign_in_link,
             commands::rename_account,
@@ -106,6 +107,7 @@ pub fn run() {
             commands::unmount_drive,
             commands::open_drive,
             commands::open_mount_helper_page,
+            commands::open_setup_page,
             commands::open_log_folder,
             commands::diagnostics,
         ])

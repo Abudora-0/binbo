@@ -1,4 +1,5 @@
 import type { Account, Entry } from "../../api/rclone";
+import { AccountEmail } from "../../components/AccountEmail";
 import { DriveBadge } from "../../components/DriveBadge";
 import { EntryIcon } from "../../components/FileIcon";
 import { Icon } from "../../components/Icon";
@@ -31,7 +32,13 @@ export function SelectedPanel({ account, entry, folder, count, syncedWith, onAct
               <span className={`pill kind-${kindOf(entry)}`}>{typeLabel(entry)}</span>
             </div>
             <dl>
-              <div><dt>Drive</dt><dd><DriveBadge account={account} /></dd></div>
+              <div>
+                <dt>Drive</dt>
+                <dd>
+                  <DriveBadge account={account} />
+                  <AccountEmail account={account} wrap />
+                </dd>
+              </div>
               <div><dt>Folder</dt><dd>{folder ? folder.split("/").join(" / ") : "Top of the drive"}</dd></div>
               <div><dt>Size</dt><dd>{sizeText(entry, count)}</dd></div>
               <div><dt>Changed</dt><dd>{formatChanged(entry.modTime)}</dd></div>

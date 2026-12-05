@@ -13,6 +13,7 @@ import {
 import { Chips } from "../../components/Chips";
 import { Switch } from "../../components/Switch";
 import { GoogleConnection } from "../GoogleConnection";
+import { SetupChecklist } from "./SetupChecklist";
 
 interface Props {
   preferences: Preferences;
@@ -20,6 +21,8 @@ interface Props {
   onChange: (changes: Partial<Preferences>) => void;
   client: GoogleClient;
   connected: boolean;
+  drives: number;
+  onOpenDrives: () => void;
   onClientSaved: () => void;
   engine: EngineStatus;
   shortcut: boolean;
@@ -28,6 +31,7 @@ interface Props {
 
 /** Section markers in the side list, matched by the top edge of each card. */
 const SECTIONS = [
+  ["setup", "Setup checklist", "var(--drive-1-icon)"],
   ["google", "Google connection", "var(--drive-0-icon)"],
   ["safety", "Safety", "var(--drive-2-icon)"],
   ["speed", "Speed and limits", "var(--drive-1-icon)"],
@@ -48,7 +52,7 @@ const MAX_TRANSFERS = 8;
 
 export function SettingsScreen(props: Props) {
   const { preferences, error, onChange, client, connected, onClientSaved, engine, shortcut, mounts } = props;
-  const [current, setCurrent] = useState<SectionId>("google");
+  const [current, setCurrent] = useState<SectionId>("setup");
   const { maxTransfers, keepInTray } = preferences;
 
   const show = (id: SectionId) => {
@@ -75,6 +79,17 @@ export function SettingsScreen(props: Props) {
         </nav>
 
         <div className="column-main">
+          <Card id="setup" title="Setup checklist">
+            <SetupChecklist
+              client={client}
+              engine={engine}
+              mounts={mounts}
+              drives={props.drives}
+              onShowGoogle={() => show("google")}
+              onOpenDrives={props.onOpenDrives}
+            />
+          </Card>
+
           <GoogleConnection
             id="google"
             style={edge("google")}

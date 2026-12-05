@@ -1,5 +1,6 @@
 import type { Account, MountStatus } from "../api/rclone";
 import { freeText, usedPercent, type StorageMap } from "../useStorage";
+import { AccountEmail } from "./AccountEmail";
 import { driveStyle } from "./driveStyle";
 
 interface Props {
@@ -28,6 +29,7 @@ export function DriveTabs({ accounts, activeId, storage, mounts, onPick }: Props
               {account.displayName}
               {mount && <span className="tab-letter">{mount.letter}:</span>}
             </span>
+            <AccountEmail account={account} />
             <span className="tab-free">{freeText(storage[account.id])}</span>
             <span className="tab-bar">
               <span style={{ width: `${usedPercent(storage[account.id])}%` }} />

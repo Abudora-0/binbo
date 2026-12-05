@@ -1836,6 +1836,154 @@ input[type="checkbox"]:checked::after {
   overflow-wrap: anywhere;
 }
 
+/* Which Google account a drive is */
+
+.account-email {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab .account-email {
+  max-width: 200px;
+  margin-top: 1px;
+  color: inherit;
+}
+
+.browser-meta .account-email {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.selected dd .account-email {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.drive-title > div {
+  min-width: 0;
+}
+
+.pair-where .account-email {
+  min-width: 0;
+}
+
+button.choice .account-email {
+  text-align: left;
+}
+
+/* Setup */
+
+.checklist {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.guide summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+
+.guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(-45deg);
+}
+
+.guide[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.guide summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.guide > p {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.guide ol {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.guide li {
+  position: relative;
+  padding: 12px 0 12px 40px;
+  border-top: 1px solid var(--rule);
+  counter-increment: step;
+}
+
+.guide li:last-child {
+  padding-bottom: 0;
+}
+
+.guide li::before {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--row-selected);
+  color: var(--accent-text);
+  content: counter(step);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.guide li p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.guide li b {
+  color: var(--ink);
+}
+
+.guide-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 /* Settings */
 
 .settings {

@@ -143,7 +143,21 @@ pub async fn reconnect_account(app: State<'_, App>, account_id: i64) -> Result<(
     .await?;
     // Nothing says this is the same Google account, so its pairs are looked over again.
     app.sync.require_review(account_id)?;
-    accounts::check(&app.db, &app.engine.client()?, account_id).await
+    app.db.set_account_email(account_id, None)?;
+    let client = app.engine.client()?;
+    accounts::check(&app.db, &client, account_id).await?;
+    if let Err(error) = accounts::identify(&app.db, &client, account_id).await {
+        log::warn!("{error}");
+    }
+    Ok(())
+}
+
+/// Finds out which Google account a drive belongs to, for accounts that lack it.
+#[tauri::command]
+pub async fn identify_account(app: State<'_, App>, account_id: i64) -> Result<Account> {
+    accounts::identify(&app.db, &app.engine.client()?, account_id)
+        .await
+        .inspect_err(|error| log::warn!("{error}"))
 }
 
 #[tauri::command]
@@ -411,6 +425,32 @@ pub fn open_mount_helper_page(handle: AppHandle) -> Result<()> {
     handle
         .opener()
         .open_url(platform::current().mount_helper_page(), None::<&str>)
+        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+}
+
+/// Pages of the Google Cloud console used while creating the OAuth client.
+const SETUP_PAGES: &[(&str, &str)] = &[
+    ("project", "https://console.cloud.google.com/projectcreate"),
+    (
+        "driveApi",
+        "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+    ),
+    ("consent", "https://console.cloud.google.com/auth/overview"),
+    ("scopes", "https://console.cloud.google.com/auth/scopes"),
+    ("audience", "https://console.cloud.google.com/auth/audience"),
+    ("clients", "https://console.cloud.google.com/auth/clients"),
+];
+
+/// Takes a page's name, so the webview can never choose the address.
+#[tauri::command]
+pub fn open_setup_page(handle: AppHandle, page: String) -> Result<()> {
+    let (_, url) = SETUP_PAGES
+        .iter()
+        .find(|(name, _)| *name == page)
+        .ok_or_else(|| Error::Invalid("There is no such setup page.".into()))?;
+    handle
+        .opener()
+        .open_url(*url, None::<&str>)
         .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
 }
 

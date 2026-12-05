@@ -25,7 +25,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - Accounts are generic (`provider` field, "gdrive" for now) so other rclone backends can be added later.
 
 ## 5. Data model (SQLite)
-- Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at
+- Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at, email (the Google address, filled in after sign-in)
 - FolderPair: id, account_id, local_path, remote_path, mode ("one_way_up" | "one_way_down" | "two_way"), skip_gdocs (bool, default true), schedule ("manual" | "hourly" | "daily", default manual), enabled, last_run_at, last_status
 - SyncJob: id, pair_id, started_at, finished_at, status, files_added, files_updated, files_trashed, bytes, error_summary
 - Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct)
@@ -154,6 +154,7 @@ All screens: a dark navigation bar that stays at the top, with the mark + "binbo
 
 ### 9.1 File browser (main screen)
 - Drive tabs across the top (see Folder tabs). Switching tabs switches the drive.
+- Wherever a drive is named (tabs, folder header, details panel, drive cards, pair routes, New pair), the Google account's address is shown with it. rclone cannot report it, so the backend asks Drive's `about` endpoint with the account's token and keeps the answer in the Account table.
 - Panel top band in the active drive's color.
 - Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
 - Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not in a synced pair" or "Google-native · skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to Drive trash (yellow-toned).
@@ -185,7 +186,8 @@ Right column: an "In plain words" card with a Young Serif sentence built from th
 
 ### 9.4 Settings
 Left nav (small colored squares are section markers, not folders, and stay as squares), cards with a colored top edge:
-- **Google connection:** Client ID, Client secret (password field), a "Connected" pill, and the note that the Google app should be set to "In production" so sign-ins do not expire after 7 days.
+- **Setup checklist:** what a new PC needs, each marked Ready, Needed or Optional: Windows with WebView2, the bundled rclone, the user's own Google app, a connected account, and WinFsp for mounting.
+- **Google connection:** Client ID, Client secret (password field), a "Connected" pill, and the note that the Google app should be set to "In production" so sign-ins do not expire after 7 days. A collapsible step-by-step guide to creating the client, open until one is saved, with buttons for the Google Cloud pages. The same card comes first on the Drives screen until a client is saved.
 - **Safety:** mass-delete limit chips (10% / 20% / 30%, default 20%); "Dry run before the first sync" and "Deleted files go to the Drive trash" shown as "Always on".
 - **Speed and limits:** files at the same time (stepper 1-8, default 4); upload speed limit chips (No limit, 1, 5, 10 MB/s).
 - **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).

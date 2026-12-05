@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { saveGoogleClient, type GoogleClient } from "../api/rclone";
+import { GoogleGuide } from "./GoogleGuide";
 
 interface Props {
   client: GoogleClient;
@@ -75,6 +76,7 @@ export function GoogleConnection({ client, onSaved, status, id, style }: Props) 
           {error && <p className="error stack" role="alert">{error}</p>}
         </form>
       )}
+      <GoogleGuide open={!configured} />
     </section>
   );
 }

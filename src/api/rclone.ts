@@ -22,6 +22,8 @@ export interface Account {
   provider: string;
   colorSlot: 0 | 1 | 2 | 3;
   createdAt: string;
+  /** The Google account signed in to, once Google has said. */
+  email: string | null;
 }
 
 export interface Entry {
@@ -84,6 +86,10 @@ export const connectAccount = (displayName: string) =>
 /** Signs an existing account in again. Its pairs stay, and wait for a new review. */
 export const reconnectAccount = (accountId: number) =>
   invoke<void>("reconnect_account", { accountId });
+
+/** Asks Google for the address of an account that does not have it yet. */
+export const identifyAccount = (accountId: number) =>
+  invoke<Account>("identify_account", { accountId });
 
 export const cancelSignIn = () => invoke<void>("cancel_sign_in");
 
@@ -317,6 +323,11 @@ export const openMountHelperPage = () => invoke<void>("open_mount_helper_page");
 /** Drives were mounted again after the engine started. */
 export const onMountsChanged = (handle: () => void): Promise<UnlistenFn> =>
   listen("mounts://changed", handle);
+
+export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audience" | "clients";
+
+/** Opens a page of the Google Cloud console in the browser. */
+export const openSetupPage = (page: SetupPage) => invoke<void>("open_setup_page", { page });
 
 export const openLogFolder = () => invoke<void>("open_log_folder");
 

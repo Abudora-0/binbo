@@ -1,7 +1,10 @@
 //! The user's own Google OAuth client. The secret stays in the credential store;
 //! the database only holds a reference to it.
 
+use std::time::Duration;
+
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::{
     db::Db,
@@ -13,6 +16,8 @@ const ID_SETTING: &str = "client_id";
 const SECRET_REFERENCE_SETTING: &str = "client_secret_ref";
 const SECRET_KEY: &str = "google-client-secret";
 const ID_SUFFIX: &str = ".apps.googleusercontent.com";
+const ABOUT_URL: &str = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
+const ABOUT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Credentials {
     pub id: String,
@@ -56,6 +61,29 @@ pub fn credentials(db: &Db) -> Result<Credentials> {
             "Add your Google client ID and secret first.".into(),
         )),
     }
+}
+
+/// The address of the Google account a Drive token belongs to. rclone cannot say.
+pub async fn account_email(access_token: &str) -> Result<String> {
+    let failed =
+        |error: reqwest::Error| Error::Invalid(format!("Google did not name the account: {error}"));
+    let answer: Value = reqwest::Client::builder()
+        .timeout(ABOUT_TIMEOUT)
+        .build()
+        .map_err(failed)?
+        .get(ABOUT_URL)
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(failed)?
+        .json()
+        .await
+        .map_err(failed)?;
+    answer["user"]["emailAddress"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Invalid("Google did not name the account.".into()))
 }
 
 fn secret(db: &Db) -> Result<Option<String>> {

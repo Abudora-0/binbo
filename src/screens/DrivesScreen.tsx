@@ -6,6 +6,7 @@ import {
   type Account,
   type GoogleClient,
 } from "../api/rclone";
+import { AccountEmail } from "../components/AccountEmail";
 import { Dialog, NameDialog } from "../components/Dialog";
 import { driveStyle } from "../components/driveStyle";
 import { FolderIcon } from "../components/FolderIcon";
@@ -29,6 +30,7 @@ interface Props {
   onAdded: (account: Account) => Promise<unknown>;
   onReconnected: (id: number) => Promise<unknown>;
   onOpen: (id: number) => void;
+  onOpenSetup: () => void;
 }
 
 export function DrivesScreen(props: Props) {
@@ -48,20 +50,35 @@ export function DrivesScreen(props: Props) {
       }
     });
 
+  const configured = client.clientId !== null && client.hasSecret;
+
   return (
     <>
+      {/* Needed before the first sign-in. Afterwards it lives in Settings. */}
+      {!configured && <GoogleConnection client={client} onSaved={onClientSaved} />}
+
       <section className="panel">
         <h1>Your drives</h1>
         <div className="accent-bar" />
         <p className="muted">
           {accounts.length > 0 ? totalText(accounts, storage) : "Add your first Google account to get started."}
         </p>
+        {accounts.length === 0 && (
+          <p className="stack-row">
+            <button className="link" onClick={props.onOpenSetup}>
+              See everything Binbo needs on this PC
+            </button>
+          </p>
+        )}
         <ul className="drive-cards">
           {accounts.map((account) => (
             <li key={account.id} className="drive-card" style={driveStyle(account.colorSlot)}>
               <div className="drive-title">
                 <FolderIcon slot={account.colorSlot} size={46} />
-                <h2>{account.displayName}</h2>
+                <div>
+                  <h2>{account.displayName}</h2>
+                  <AccountEmail account={account} />
+                </div>
               </div>
               <div className="drive-space">
                 <p className="drive-free">{freeText(storage[account.id])}</p>
@@ -96,9 +113,6 @@ export function DrivesScreen(props: Props) {
         </ul>
       </section>
 
-      {/* Needed before the first sign-in. Afterwards it lives in Settings. */}
-      {!(client.clientId && client.hasSecret) && <GoogleConnection client={client} onSaved={onClientSaved} />}
-
       {renaming && (
         <NameDialog
           title="Rename drive"
@@ -122,7 +136,10 @@ export function DrivesScreen(props: Props) {
           }}
           onClose={() => setReconnecting(null)}
         >
-          <p>Your browser opens so you can sign in. Choose the same Google account as before.</p>
+          <p>
+            Your browser opens so you can sign in. Choose the same Google account as before
+            {reconnecting.email && <>: <strong>{reconnecting.email}</strong></>}.
+          </p>
           <p className="muted">Sync pairs and their history stay. Each pair waits for a new review before it runs.</p>
         </Dialog>
       )}

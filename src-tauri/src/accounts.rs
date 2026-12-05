@@ -9,7 +9,7 @@ use tokio::{
 use crate::{
     db::{Account, Db},
     error::{Error, Result},
-    google::Credentials,
+    google::{self, Credentials},
     random,
     rclone::{client::Client, engine::Engine},
 };
@@ -52,12 +52,40 @@ pub async fn connect(
         Ok(()) => db.insert_account(name, &remote, PROVIDER),
         Err(error) => Err(error),
     };
-    if result.is_err() {
-        if let Err(error) = client.delete_remote(&remote).await {
-            log::warn!("could not remove unused remote {remote}: {error}");
+    match result {
+        // The address is only a label, so the account is kept without it.
+        Ok(account) => Ok(identify(db, &client, account.id)
+            .await
+            .unwrap_or_else(|error| {
+                log::warn!("{error}");
+                account
+            })),
+        Err(error) => {
+            if let Err(error) = client.delete_remote(&remote).await {
+                log::warn!("could not remove unused remote {remote}: {error}");
+            }
+            Err(error)
         }
     }
-    result
+}
+
+/// Asks Google which account a drive is signed in to, and remembers the answer.
+pub async fn identify(db: &Db, client: &Client, id: i64) -> Result<Account> {
+    let remote = find(db, id)?.rclone_remote_name;
+    // Has rclone renew the token first, if it has run out.
+    prove(client, &remote).await?;
+    let config: Value = client.call("config/get", json!({ "name": remote })).await?;
+    let token = access_token(&config)
+        .ok_or_else(|| Error::Invalid("This drive has no sign-in yet.".into()))?;
+    let email = google::account_email(&token).await?;
+    db.set_account_email(id, Some(&email))?;
+    find(db, id)
+}
+
+/// rclone keeps the token as JSON inside the remote's settings.
+fn access_token(config: &Value) -> Option<String> {
+    let token: Value = serde_json::from_str(config["token"].as_str()?).ok()?;
+    token["access_token"].as_str().map(str::to_owned)
 }
 
 /// Signs an existing account in again, so its pairs and history stay. If Google
@@ -197,4 +225,17 @@ fn validate_name<'a>(db: &Db, name: &'a str, renaming: Option<i64>) -> Result<&'
         )));
     }
     Ok(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_token_rclone_keeps() {
+        let config =
+            json!({ "token": r#"{"access_token":"abc","expiry":"2026-01-01T00:00:00Z"}"# });
+        assert_eq!(access_token(&config).as_deref(), Some("abc"));
+        assert_eq!(access_token(&json!({ "type": "drive" })), None);
+    }
 }

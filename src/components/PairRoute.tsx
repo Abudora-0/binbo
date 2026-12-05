@@ -1,5 +1,6 @@
 import type { Account, Mode } from "../api/rclone";
 import { MODE_ARROWS, MODE_LABELS, remoteLabel } from "../screens/sync/labels";
+import { AccountEmail } from "./AccountEmail";
 import { driveStyle } from "./driveStyle";
 import { FolderIcon } from "./FolderIcon";
 import { Icon } from "./Icon";
@@ -31,6 +32,7 @@ export function PairRoute({ account, localPath, remotePath, mode }: Props) {
         <span className="pair-where">
           <FolderIcon slot={account.colorSlot} size={18} />
           {account.displayName}
+          <AccountEmail account={account} />
         </span>
         <strong><PathText path={remoteLabel(remotePath)} /></strong>
       </div>
