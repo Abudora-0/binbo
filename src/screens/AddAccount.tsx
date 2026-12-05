@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { connectAccount, type Account } from "../api/rclone";
+import { Icon } from "../components/Icon";
 import type { SignIn } from "../useSignIn";
 import { SignInWaiting } from "./SignInWaiting";
 
@@ -22,15 +23,19 @@ export function AddAccount({ disabled, signIn, onAdded }: Props) {
 
   return (
     <form onSubmit={add}>
-      <div className="form-row">
-        <label className="field">
-          <span className="eyebrow">New account name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Personal" maxLength={40} disabled={waiting} />
-        </label>
-        <button className="primary" type="submit" disabled={disabled || signIn.pending !== null || !name.trim()}>
-          Sign in with Google
-        </button>
+      <div className="drive-title">
+        <span className="add-mark">
+          <Icon name="plus" size={22} />
+        </span>
+        <h2>Add a drive</h2>
       </div>
+      <label className="field">
+        <span className="eyebrow">Name it in Binbo</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Personal" maxLength={40} disabled={waiting} />
+      </label>
+      <button className="primary" type="submit" disabled={disabled || signIn.pending !== null || !name.trim()}>
+        Sign in with Google
+      </button>
       {waiting && <SignInWaiting link={signIn.link} />}
       {problem && <p className="error stack" role="alert">{problem}</p>}
     </form>

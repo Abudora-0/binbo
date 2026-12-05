@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use reqwest::header::{CONTENT_RANGE, RANGE};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -30,6 +31,13 @@ pub struct Entry {
     pub mime_type: String,
     pub mod_time: String,
     pub is_dir: bool,
+}
+
+/// A stretch of one file.
+pub struct Part {
+    pub bytes: Vec<u8>,
+    /// The size of the whole file, when rclone says.
+    pub total: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,6 +82,58 @@ impl Client {
             .and_then(|body| body["error"].as_str().map(str::to_owned))
             .unwrap_or_else(|| format!("{method} failed with {status}"));
         Err(Error::Rclone(message))
+    }
+
+    /// Reads a file through rclone's own file server, from byte `start` and for at
+    /// most `limit` bytes.
+    pub async fn read(&self, fs: &str, path: &str, start: u64, limit: u64) -> Result<Part> {
+        let mut url =
+            reqwest::Url::parse(&self.base).map_err(|error| Error::Rclone(error.to_string()))?;
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments
+                .pop_if_empty()
+                .push(&format!("[{fs}]"))
+                .extend(path.split('/'));
+        }
+        let mut request = self
+            .http
+            .get(url)
+            .basic_auth(&self.user, Some(&self.password));
+        if start > 0 {
+            request = request.header(RANGE, format!("bytes={start}-"));
+        }
+
+        let mut response = request.send().await?;
+        let status = response.status();
+        if !status.is_success() {
+            let message = response
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|body| body["error"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| format!("reading the file failed with {status}"));
+            return Err(Error::Rclone(message));
+        }
+        let total = if start > 0 {
+            response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok()?.rsplit_once('/')?.1.parse().ok())
+        } else {
+            response.content_length()
+        };
+
+        // The rest of a long file is left unread, which ends the request.
+        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+        let mut bytes = Vec::new();
+        while bytes.len() < limit {
+            let Some(chunk) = response.chunk().await? else {
+                break;
+            };
+            bytes.extend_from_slice(&chunk);
+        }
+        bytes.truncate(limit);
+        Ok(Part { bytes, total })
     }
 
     pub async fn version(&self) -> Result<String> {

@@ -103,13 +103,14 @@ Folder icon (viewBox `0 5 30 26`):
 ```
 
 ### File-type icons
-Each file gets an icon by type (viewBox `0 0 30 36`): document sheet with a folded corner plus a glyph. Colors (light / dark):
+Each file gets an icon by type (viewBox `0 0 30 36`): document sheet with a folded corner, a glyph, and the file ending (JPG, PNG, ZIP, RAR, PDF) printed on it. Google-native files are drawn hollow. Folders take the color of the drive they are shown in. Colors are in `src/styles/tokens.css`; the main ones (light / dark):
 - folder: #F2B705 / #F5C531 (glyph #2B2100)
 - document (docx, gdoc): #2F6FDB / #6FA1F5 (lines)
 - spreadsheet (xlsx, csv, gsheet): #1F7A45 / #5FCB8A (grid)
-- pdf: #1F3A8A / #7C97F0 (bookmark)
+- pdf: #C23B2E / #F08277 (bookmark)
 - archive (zip): #C98A00 / #E0A81B (zipper)
-- video: #1E8FA8 (play triangle)
+- video: #14758C (play triangle)
+- image, audio, slides, code, program: each has its own color and glyph; RAR is drawn apart from ZIP
 - design file (fig): #6FA21A (three circles)
 - anything else: neutral sheet with no glyph
 
@@ -149,14 +150,16 @@ Generate `.ico`/`.png` sizes with `tauri icon` from the SVG. At 16-20px the text
 
 ## 9. Screens
 
-All screens: header with the mark + "binbo" wordmark on the left and a theme toggle on the right, drive tabs where relevant, panels with the tab-continuity radius, and Young Serif titles with a 56x5px accent bar in the drive color.
+All screens: a dark navigation bar that stays at the top, with the mark + "binbo" wordmark, the sections (Sync pairs carries a count of pairs to look at), total free space and a theme toggle. Then drive tabs where relevant, panels with the tab-continuity radius, and Young Serif titles with a 56x5px accent bar in the drive color.
 
 ### 9.1 File browser (main screen)
 - Drive tabs across the top (see Folder tabs). Switching tabs switches the drive.
 - Panel top band in the active drive's color.
-- Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: checkbox, file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
+- Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
 - Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not in a synced pair" or "Google-native · skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to Drive trash (yellow-toned).
-- Google-native files: Download is disabled and an "Open in browser" button appears.
+- Google-native files: no Download, an "Open in browser" button instead.
+- Preview: double-click, Enter or the Preview button shows images, PDFs, video, audio and text in a dialog, with arrows to the next file. Bytes come through a `preview` URL scheme handled by the backend, which reads from rclone's own file server (`--rc-serve`), so the RC port and password never reach the webview. HTML and SVG are never served. Images up to 40 MB, PDFs up to 60 MB; video and audio stream.
+- No scrollbars are drawn anywhere.
 - Footer note under the list: item count and a hint that Google-native files open in the browser.
 - v1: actions apply to one highlighted file. Multi-select with bulk actions comes later. Moving between accounts is v1.x.
 

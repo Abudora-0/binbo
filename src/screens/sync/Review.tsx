@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { Account, Action, Change, Mode, PairSettings, Plan } from "../../api/rclone";
-import { FileIcon } from "../../components/FileIcon";
+import { driveStyle } from "../../components/driveStyle";
+import { PathIcon } from "../../components/FileIcon";
+import { Icon, type IconName } from "../../components/Icon";
+import { PairRoute } from "../../components/PairRoute";
 import { PathText } from "../../components/PathText";
-import { kindOfFile } from "../../files";
 import { formatSize, plural } from "../../format";
-import { MODE_ARROWS, MODE_LABELS, remoteLabel, trashName } from "./labels";
+import { remoteLabel, trashName } from "./labels";
 
 interface Props {
   account: Account;
@@ -16,6 +18,8 @@ interface Props {
   onEdit: () => void;
   onCancel: () => void;
 }
+
+const TILE_ICONS: Record<Action, IconName> = { add: "plus", update: "refresh", trash: "trash", conflict: "files" };
 
 const ACTION_LABELS: Record<Action, string> = { add: "Add", update: "Update", trash: "Trash", conflict: "Keep both" };
 
@@ -77,7 +81,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
   if (changes === 0 && plan.twoWayFirst) startLabel = "Start syncing";
 
   return (
-    <div className="review">
+    <div className="review" style={driveStyle(account.colorSlot)}>
       <div className="screen-title">
         <span className="muted crumb-line">
           <button className="link" onClick={onCancel}>Sync pairs</button> / {settings.localPath} / <strong>Review</strong>
@@ -87,18 +91,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
       </div>
 
       <section className="panel strip" aria-label="Pair">
-        <div className="pair-end">
-          <span className="muted">This PC</span>
-          <strong><PathText path={settings.localPath} /></strong>
-        </div>
-        <span className="pair-direction">
-          <span className="pill">{MODE_LABELS[mode]}</span>
-          <span aria-hidden="true">{MODE_ARROWS[mode]}</span>
-        </span>
-        <div className="pair-end">
-          <span className="muted">{account.displayName} · Google Drive</span>
-          <strong><PathText path={remoteLabel(settings.remotePath)} /></strong>
-        </div>
+        <PairRoute account={account} localPath={settings.localPath} remotePath={settings.remotePath} mode={mode} />
         {!twoWay && (
           <span className="muted">{plural(plan.destinationFiles, "file")} {up ? "in the drive folder" : "in the folder on this PC"}</span>
         )}
@@ -165,7 +158,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
         <ul>
           {shown.map((change) => (
             <li key={`${change.action}:${change.side}:${change.path}`} className="change">
-              <FileIcon kind={kindOfFile(change.path)} />
+              <PathIcon path={change.path} />
               <div>
                 <div className="change-name" title={change.path}>{change.path}</div>
                 <div className="muted">{detail(change, mode, plan.twoWayFirst)}</div>
@@ -225,7 +218,10 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
 function Tile({ tone, label, totals, alarm }: { tone: Action; label: string; totals: Plan["add"]; alarm?: boolean }) {
   return (
     <div className={`tile tile-${tone}${alarm ? " alarm" : ""}`}>
-      <div className="eyebrow">{label}</div>
+      <div className="eyebrow tile-label">
+        <Icon name={TILE_ICONS[tone]} />
+        {label}
+      </div>
       <div className="tile-figure">
         <span>{totals.files}</span>
         <span className="muted">{totals.files === 1 ? "file" : "files"} · {formatSize(totals.bytes)}</span>

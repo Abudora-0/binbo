@@ -113,14 +113,18 @@ export function TrayMenu() {
         <ul className="tray-pairs">
           {pairs?.map((pair) => {
             const state = pairState(pair, desktop.paused);
+            const account = accountOf(pair);
             return (
-              <li key={pair.id}>
+              <li key={pair.id} style={account && driveStyle(account.colorSlot)}>
                 <button onClick={() => act(showMain("sync"))} title={pair.localPath}>
                   <span className="tray-pair-line">
                     <span className="tray-pair-name">{shortPath(pair.localPath)}</span>
                     <span className={`tray-state tone-${state.tone}`}>{state.label}</span>
                   </span>
-                  <span className="muted">{whereText(pair, accountOf(pair))}</span>
+                  <span className="muted tray-where">
+                    {account && <FolderIcon slot={account.colorSlot} size={13} />}
+                    {whereText(pair, account)}
+                  </span>
                   {state.percent !== null && (
                     <span className="meter">
                       <span style={{ width: `${state.percent}%` }} />

@@ -11,6 +11,7 @@ import {
   type Plan,
 } from "../../api/rclone";
 import { Dialog } from "../../components/Dialog";
+import { Icon } from "../../components/Icon";
 import type { StorageMap } from "../../useStorage";
 import { remoteLabel } from "./labels";
 import { PairCard } from "./PairCard";
@@ -193,7 +194,10 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
     <section className="panel">
       <div className="split">
         <h1>Sync pairs</h1>
-        <button className="primary" onClick={() => go({ name: "form", draft: blank })}>New pair</button>
+        <button className="primary" onClick={() => go({ name: "form", draft: blank })}>
+          <Icon name="plus" />
+          New pair
+        </button>
       </div>
       <div className="accent-bar" />
       {(error ?? loadError) && <p className="error" role="alert">{error ?? loadError}</p>}
@@ -205,7 +209,11 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
       )}
       {pairs === null && !loadError && <p className="muted" role="status">Loading…</p>}
       {pairs?.length === 0 && (
-        <p className="muted">A pair keeps one folder on this PC in step with one folder in a drive.</p>
+        <div className="empty">
+          <Icon name="sync" size={40} />
+          <strong>No folder pairs yet</strong>
+          <span className="muted">A pair keeps one folder on this PC in step with one folder in a drive.</span>
+        </div>
       )}
       <ul className="pairs">
         {pairs?.map((pair) => (

@@ -1,18 +1,14 @@
 import { useEffect, useState } from "react";
 import { cancelSync, pairHistory, type Account, type Pair, type SyncJob } from "../../api/rclone";
 import { driveStyle } from "../../components/driveStyle";
-import { FolderIcon } from "../../components/FolderIcon";
-import { PathText } from "../../components/PathText";
+import { PairRoute } from "../../components/PairRoute";
 import { formatWhen } from "../../format";
 import {
   jobText,
   lastRunText,
-  MODE_ARROWS,
-  MODE_LABELS,
   OUTCOMES,
   percentDone,
   progressText,
-  remoteLabel,
 } from "./labels";
 
 interface Props {
@@ -42,23 +38,7 @@ export function PairCard({ pair, account, ready, paused, onSync, onPreview, onEd
 
   return (
     <li className="pair-card" style={driveStyle(account.colorSlot)}>
-      <div className="pair-route">
-        <div className="pair-end">
-          <span className="muted">This PC</span>
-          <strong><PathText path={pair.localPath} /></strong>
-        </div>
-        <span className="pair-direction">
-          <span className="pill">{MODE_LABELS[pair.mode]}</span>
-          <span aria-hidden="true">{MODE_ARROWS[pair.mode]}</span>
-        </span>
-        <div className="pair-end">
-          <span className="muted pair-drive">
-            <FolderIcon slot={account.colorSlot} size={16} />
-            {account.displayName}
-          </span>
-          <strong><PathText path={remoteLabel(pair.remotePath)} /></strong>
-        </div>
-      </div>
+      <PairRoute account={account} localPath={pair.localPath} remotePath={pair.remotePath} mode={pair.mode} />
 
       <div className="split">
         <div className="pair-status">

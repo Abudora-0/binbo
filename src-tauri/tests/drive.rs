@@ -134,3 +134,29 @@ async fn transfers_never_replace_what_is_there() {
 
     engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn reads_a_file_for_preview() {
+    let remote = tempfile::tempdir().unwrap();
+    let (engine, _conf) = common::ready_engine().await;
+    let client = engine.client().unwrap();
+    let root = Root::local(remote.path());
+    let name = "My notes/50% & #1 [draft].txt";
+    write(remote.path(), name, "0123456789");
+    write(remote.path(), "empty.txt", "");
+
+    let whole = drive::read(&client, &root, name, 0, 100).await.unwrap();
+    assert_eq!(whole.bytes, b"0123456789");
+    assert_eq!(whole.total, Some(10));
+    let middle = drive::read(&client, &root, name, 4, 3).await.unwrap();
+    assert_eq!(middle.bytes, b"456");
+    assert_eq!(middle.total, Some(10));
+
+    let empty = drive::preview_text(&client, &root, "empty.txt")
+        .await
+        .unwrap();
+    assert!(empty.text.is_empty() && !empty.truncated);
+    assert!(drive::read(&client, &root, "gone.txt", 0, 100)
+        .await
+        .is_err());
+}

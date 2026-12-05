@@ -47,23 +47,44 @@
   --logo-body: #2f6fdb;
   --logo-rim: #1f3a8a;
 
+  /* The navigation bar is the dark tile the app icon sits on. */
+  --nav-bg: #14213d;
+  --nav-edge: #14213d;
+  --nav-ink: #fffef6;
+  --nav-muted: #b4c1dd;
+  --nav-hover: rgba(255, 254, 246, 0.1);
+  --nav-active-bg: #f5f1d6;
+  --nav-active-ink: #14213d;
+
   --file-folder: #f2b705;
   --file-folder-glyph: #2b2100;
   --file-document: #2f6fdb;
   --file-document-glyph: #ffffff;
   --file-spreadsheet: #1f7a45;
   --file-spreadsheet-glyph: #ffffff;
-  --file-pdf: #1f3a8a;
+  --file-slides: #c4611c;
+  --file-slides-glyph: #ffffff;
+  --file-pdf: #c23b2e;
   --file-pdf-glyph: #ffffff;
-  --file-archive: #c98a00;
+  --file-image: #7650b8;
+  --file-image-glyph: #ffffff;
+  --file-archive: #e0a000;
   --file-archive-glyph: #2b1a00;
-  --file-video: #1e8fa8;
+  --file-rar: #7b3668;
+  --file-video: #14758c;
   --file-video-glyph: #ffffff;
-  --file-design: #6fa21a;
+  --file-audio: #b8397a;
+  --file-audio-glyph: #ffffff;
+  --file-code: #3d4a68;
+  --file-code-glyph: #ffffff;
+  --file-program: #5b6275;
+  --file-program-glyph: #ffffff;
+  --file-design: #527d12;
   --file-design-glyph: #ffffff;
-  --file-other: #b3b27f;
+  --file-other: #8d8c63;
   --file-other-glyph: #ffffff;
 
+  --nav-height: 64px;
   --shadow: 0 18px 40px -26px rgba(20, 33, 61, 0.45);
   --mono: ui-monospace, Consolas, monospace;
   --serif: "Young Serif", Georgia, serif;
@@ -94,6 +115,14 @@
   --warning-border: #f5c531;
   --warning-ink: #fbefc4;
 
+  --nav-bg: #0a1222;
+  --nav-edge: #2a3a5c;
+  --nav-ink: #eef3ff;
+  --nav-muted: #a9b7d6;
+  --nav-hover: rgba(238, 243, 255, 0.08);
+  --nav-active-bg: #eef3ff;
+  --nav-active-ink: #0a1530;
+
   --drive-0: #6fa1f5;
   --drive-0-tint: #1b2d55;
   --drive-0-on: #0a1530;
@@ -123,10 +152,25 @@
   --file-document-glyph: #0a1530;
   --file-spreadsheet: #5fcb8a;
   --file-spreadsheet-glyph: #08210f;
-  --file-pdf: #7c97f0;
-  --file-pdf-glyph: #0a1230;
-  --file-archive: #e0a81b;
-  --file-other: #41567f;
+  --file-slides: #f0a063;
+  --file-slides-glyph: #2b1200;
+  --file-pdf: #f08277;
+  --file-pdf-glyph: #2b0805;
+  --file-image: #b49af0;
+  --file-image-glyph: #1c0d3a;
+  --file-archive: #f0b929;
+  --file-rar: #8e467a;
+  --file-video: #55c3da;
+  --file-video-glyph: #05232b;
+  --file-audio: #ef8fc0;
+  --file-audio-glyph: #330a20;
+  --file-code: #93a3c8;
+  --file-code-glyph: #0a1530;
+  --file-program: #aab2c6;
+  --file-program-glyph: #0a1530;
+  --file-design: #a3d152;
+  --file-design-glyph: #162300;
+  --file-other: #51678f;
 
   --shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.7);
 }

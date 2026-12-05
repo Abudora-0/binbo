@@ -9,6 +9,7 @@ mod google;
 mod mounts;
 mod platform;
 mod preferences;
+mod preview;
 mod problem;
 mod random;
 pub mod rclone;
@@ -56,6 +57,7 @@ pub fn run() {
                 })
                 .build(),
         )
+        .register_asynchronous_uri_scheme_protocol(preview::SCHEME, preview::handle)
         .setup(start)
         .on_window_event(desktop::window_event)
         .invoke_handler(tauri::generate_handler![
@@ -72,6 +74,7 @@ pub fn run() {
             commands::remove_account,
             commands::account_storage,
             commands::list_folder,
+            commands::preview_text,
             commands::create_folder,
             commands::rename_item,
             commands::move_item,

@@ -21,7 +21,7 @@ import { useMounts } from "./useMounts";
 import { usePairs } from "./usePairs";
 import { usePreferences } from "./usePreferences";
 import { useSignIn } from "./useSignIn";
-import { totalText, useStorage } from "./useStorage";
+import { freeText, useStorage } from "./useStorage";
 import { useSubscription } from "./useSubscription";
 import { useTransfers } from "./useTransfers";
 
@@ -106,103 +106,109 @@ export function App() {
         onToggleTheme={() => void settings.change({ theme: theme === "dark" ? "light" : "dark" })}
         section={shown}
         onSection={openSection}
-        summary={active && accounts ? totalText(accounts, storage) : null}
+        accounts={accounts ?? []}
+        storage={storage}
+        pairs={sync.pairs ?? []}
       />
-      <EngineNotice status={engine} />
-      {error && (
-        <div className="notice app-notice" role="alert">
-          <span>{error}</span>
-          <div className="toolbar">
-            <button onClick={load}>Try again</button>
-            <button onClick={() => setError(null)}>Dismiss</button>
+      <main className="page">
+        <EngineNotice status={engine} />
+        {error && (
+          <div className="notice app-notice" role="alert">
+            <span>{error}</span>
+            <div className="toolbar">
+              <button onClick={load}>Try again</button>
+              <button onClick={() => setError(null)}>Dismiss</button>
+            </div>
           </div>
-        </div>
-      )}
-      {(!accounts || !client) && !error && <p className="muted" role="status">Loading…</p>}
-      {shown === "settings" && !settings.preferences && settings.error && (
-        <div className="notice app-notice" role="alert">
-          <span>{settings.error}</span>
-          <button onClick={() => void settings.reload()}>Try again</button>
-        </div>
-      )}
+        )}
+        {(!accounts || !client) && !error && <p className="muted" role="status">Loading…</p>}
+        {shown === "settings" && !settings.preferences && settings.error && (
+          <div className="notice app-notice" role="alert">
+            <span>{settings.error}</span>
+            <button onClick={() => void settings.reload()}>Try again</button>
+          </div>
+        )}
 
-      {accounts && client && shown === "drives" && (
-        <DrivesScreen
-          accounts={accounts}
-          storage={storage}
-          problems={problems}
-          client={client}
-          ready={ready}
-          signIn={signIn}
-          onClientSaved={loadClient}
-          onAccountsChanged={accountsChanged}
-          onAdded={added}
-          onReconnected={reconnected}
-          onOpen={openDrive}
-        />
-      )}
-
-      {accounts && active && shown === "sync" && (
-        <SyncScreen
-          key={syncVisit}
-          accounts={accounts}
-          storage={storage}
-          pairs={sync.pairs}
-          loadError={sync.error}
-          ready={ready}
-          paused={desktop.paused}
-          onResume={resume}
-          onPairsChanged={sync.reload}
-        />
-      )}
-
-      {accounts && client && settings.preferences && shown === "settings" && (
-        <SettingsScreen
-          preferences={settings.preferences}
-          error={settings.error}
-          onChange={(changes) => void settings.change(changes)}
-          client={client}
-          connected={accounts.some((account) => typeof storage[account.id] === "object")}
-          onClientSaved={loadClient}
-          engine={engine}
-          shortcut={desktop.shortcut}
-          mounts={mounts.status}
-        />
-      )}
-
-      {accounts && active && shown === "files" && (
-        <div className="workspace">
-          <DriveTabs
+        {accounts && client && shown === "drives" && (
+          <DrivesScreen
             accounts={accounts}
-            activeId={active.id}
             storage={storage}
-            mounts={mounts.status}
-            onPick={setActiveId}
+            problems={problems}
+            client={client}
+            ready={ready}
+            signIn={signIn}
+            onClientSaved={loadClient}
+            onAccountsChanged={accountsChanged}
+            onAdded={added}
+            onReconnected={reconnected}
+            onOpen={openDrive}
           />
-          {ready ? (
-            <Browser
-              // A fresh screen per folder, so a selection never carries over.
-              key={`${active.id}:${paths[active.id] ?? ""}`}
-              account={active}
-              path={paths[active.id] ?? ""}
-              revision={revision}
-              transfers={transfers}
-              pairs={sync.pairs?.filter((pair) => pair.accountId === active.id) ?? []}
-              mounts={mounts}
-              takeFocus={movedFolder.current}
-              onNavigate={(path) => {
-                movedFolder.current = true;
-                setPaths((current) => ({ ...current, [active.id]: path }));
-              }}
-              onChanged={() => changed(active.id)}
+        )}
+
+        {accounts && active && shown === "sync" && (
+          <SyncScreen
+            key={syncVisit}
+            accounts={accounts}
+            storage={storage}
+            pairs={sync.pairs}
+            loadError={sync.error}
+            ready={ready}
+            paused={desktop.paused}
+            onResume={resume}
+            onPairsChanged={sync.reload}
+          />
+        )}
+
+        {accounts && client && settings.preferences && shown === "settings" && (
+          <SettingsScreen
+            preferences={settings.preferences}
+            error={settings.error}
+            onChange={(changes) => void settings.change(changes)}
+            client={client}
+            connected={accounts.some((account) => typeof storage[account.id] === "object")}
+            onClientSaved={loadClient}
+            engine={engine}
+            shortcut={desktop.shortcut}
+            mounts={mounts.status}
+          />
+        )}
+
+        {accounts && active && shown === "files" && (
+          <div className="workspace">
+            <DriveTabs
+              accounts={accounts}
+              activeId={active.id}
+              storage={storage}
+              mounts={mounts.status}
+              onPick={setActiveId}
             />
-          ) : (
-            <section className="panel browser">
-              <p className="muted">Waiting for the sync engine…</p>
-            </section>
-          )}
-        </div>
-      )}
+            {ready ? (
+              <Browser
+                // A fresh screen per folder, so a selection never carries over.
+                key={`${active.id}:${paths[active.id] ?? ""}`}
+                account={active}
+                accounts={accounts}
+                free={freeText(storage[active.id])}
+                path={paths[active.id] ?? ""}
+                revision={revision}
+                transfers={transfers}
+                pairs={sync.pairs?.filter((pair) => pair.accountId === active.id) ?? []}
+                mounts={mounts}
+                takeFocus={movedFolder.current}
+                onNavigate={(path) => {
+                  movedFolder.current = true;
+                  setPaths((current) => ({ ...current, [active.id]: path }));
+                }}
+                onChanged={() => changed(active.id)}
+              />
+            ) : (
+              <section className="panel browser">
+                <p className="muted">Waiting for the sync engine…</p>
+              </section>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }

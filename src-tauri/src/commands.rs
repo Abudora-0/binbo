@@ -14,7 +14,7 @@ use crate::{
     accounts,
     db::{Account, Db},
     desktop, diagnostics,
-    drive::{self, Item, Progress, Root, Storage, Transfer},
+    drive::{self, Item, Progress, Root, Storage, TextPreview, Transfer},
     error::{Error, Result},
     google,
     mounts::{self, Mounts},
@@ -66,7 +66,7 @@ impl App {
     }
 
     /// The engine connection and rclone filesystems for one account.
-    fn drive(&self, account_id: i64) -> Result<(Client, Root)> {
+    pub fn drive(&self, account_id: i64) -> Result<(Client, Root)> {
         let account = accounts::find(&self.db, account_id)?;
         let root = Root::google(&account.rclone_remote_name);
         Ok((self.engine.client()?, root))
@@ -188,6 +188,16 @@ pub async fn account_storage(app: State<'_, App>, account_id: i64) -> Result<Sto
 pub async fn list_folder(app: State<'_, App>, account_id: i64, path: String) -> Result<Vec<Entry>> {
     let (client, root) = app.drive(account_id)?;
     drive::list(&client, &root, &path).await
+}
+
+#[tauri::command]
+pub async fn preview_text(
+    app: State<'_, App>,
+    account_id: i64,
+    path: String,
+) -> Result<TextPreview> {
+    let (client, root) = app.drive(account_id)?;
+    drive::preview_text(&client, &root, &path).await
 }
 
 #[tauri::command]

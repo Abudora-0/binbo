@@ -16,9 +16,12 @@ import {
   type Pair,
 } from "../../api/rclone";
 import { Dialog, NameDialog } from "../../components/Dialog";
+import { DriveBadge } from "../../components/DriveBadge";
 import { driveStyle } from "../../components/driveStyle";
+import { FolderIcon } from "../../components/FolderIcon";
+import { Icon } from "../../components/Icon";
 import { TransferList } from "../../components/TransferList";
-import { displayName, exportSuffix, joinPath, sortEntries } from "../../files";
+import { displayName, exportSuffix, isNative, joinPath, previewType, sortEntries } from "../../files";
 import { plural } from "../../format";
 import type { Mounts } from "../../useMounts";
 import type { Transfers } from "../../useTransfers";
@@ -26,12 +29,16 @@ import { FileTable } from "./FileTable";
 import { MountDialog, MountStrip } from "./Mounting";
 import { MoveDialog } from "./MoveDialog";
 import { Pager, usePaging } from "./paging";
+import { PreviewDialog } from "./PreviewDialog";
 import { SelectedPanel, type Action } from "./SelectedPanel";
 import { useFolder } from "./useFolder";
 import { forgetCounts, useFolderCounts } from "./useFolderCounts";
 
 interface Props {
   account: Account;
+  accounts: Account[];
+  /** "8.9 GB free" and the like. */
+  free: string;
   path: string;
   /** Changes when something outside this screen altered the drive. */
   revision: number;
@@ -48,7 +55,7 @@ interface Props {
 type Open = { dialog: "new-folder" | "mount" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
 
 export function Browser(props: Props) {
-  const { account, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged } = props;
+  const { account, accounts, free, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged } = props;
   const { entries, error, loading } = useFolder(account.id, path, revision);
   const rows = useMemo(
     // Drive allows two items with one name, so rows are told apart by id.
@@ -61,13 +68,12 @@ export function Browser(props: Props) {
   const countOf = useFolderCounts(account.id, path, onScreen);
   const list = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Open>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [mounting, setMounting] = useState(false);
 
   const selected = rows.find((row) => row.key === focused)?.entry ?? null;
-  const checkedCount = rows.filter((row) => checked.has(row.key)).length;
   const segments = path.split("/").filter(Boolean);
   const title = segments.at(-1) ?? account.displayName;
   const mount = mounts.of(account.id);
@@ -109,11 +115,28 @@ export function Browser(props: Props) {
       transfers.add({ job, name, accountId: account.id, direction: "download" });
     });
 
+  const showInBrowser = (entry: Entry) => void attempt(() => openInBrowser(entry.id!));
+
+  /** What a double click does. */
+  function activate(key: string, entry: Entry) {
+    if (entry.isDir) openFolder(entry);
+    else if (previewType(entry)) setPreviewing(key);
+    else if (isNative(entry) && entry.id) showInBrowser(entry);
+  }
+
+  /** Keeps the list on the file being looked at. */
+  function showPreview(key: string) {
+    setPreviewing(key);
+    setFocused(key);
+    paging.goTo(Math.floor(rows.findIndex((row) => row.key === key) / paging.size));
+  }
+
   function act(action: Action) {
     if (!selected) return;
     if (action === "open") openFolder(selected);
+    else if (action === "preview") setPreviewing(focused);
     else if (action === "download") void download(selected);
-    else if (action === "browser") void attempt(() => openInBrowser(selected.id!));
+    else if (action === "browser") showInBrowser(selected);
     else setDialog({ dialog: action, entry: selected });
   }
 
@@ -140,15 +163,9 @@ export function Browser(props: Props) {
 
   const turnTo = (page: number) => {
     setFocused(null);
-    if (list.current!.getBoundingClientRect().top < 0) list.current!.scrollIntoView();
+    // Under the navigation bar counts as out of sight.
+    if (list.current!.getBoundingClientRect().top < 80) list.current!.scrollIntoView();
     paging.goTo(page);
-  };
-
-  const toggle = (key: string) => {
-    const next = new Set(checked);
-    if (!next.delete(key)) next.add(key);
-    setChecked(next);
-    setFocused(key);
   };
 
   return (
@@ -164,21 +181,44 @@ export function Browser(props: Props) {
                   aria-current={depth === segments.length ? "page" : undefined}
                   onClick={() => onNavigate(segments.slice(0, depth).join("/"))}
                 >
+                  {depth === 0 && <FolderIcon slot={account.colorSlot} size={18} />}
                   {segment}
                 </button>
               </span>
             ))}
           </nav>
           <div className="toolbar">
-            <button className="primary" onClick={upload}>Upload</button>
-            <button onClick={() => setDialog({ dialog: "new-folder" })}>New folder</button>
-            <button onClick={reread} disabled={loading}>Refresh</button>
-            {mounts.status && !mount && <button onClick={() => setDialog({ dialog: "mount" })}>Mount</button>}
+            <button className="primary" onClick={upload}>
+              <Icon name="upload" />
+              Upload
+            </button>
+            <button onClick={() => setDialog({ dialog: "new-folder" })}>
+              <Icon name="folderPlus" />
+              New folder
+            </button>
+            <button onClick={reread} disabled={loading}>
+              <Icon name="refresh" />
+              Refresh
+            </button>
+            {mounts.status && !mount && (
+              <button onClick={() => setDialog({ dialog: "mount" })}>
+                <Icon name="mount" />
+                Mount
+              </button>
+            )}
           </div>
         </div>
 
         <h1 className="browser-title">{title}</h1>
         <div className="accent-bar" />
+        <p className="browser-meta">
+          {/* At the top of a drive the title already names it. */}
+          {segments.length > 0 && <DriveBadge account={account} />}
+          <span className="muted">
+            {entries ? `${plural(rows.length, "item")} here · ` : ""}
+            {free} on this drive
+          </span>
+        </p>
         {mount && (
           <MountStrip
             drive={mount}
@@ -190,29 +230,31 @@ export function Browser(props: Props) {
           />
         )}
         {problem && <p className="error" role="alert">{problem}</p>}
-        <TransferList transfers={transfers} />
+        <TransferList transfers={transfers} accounts={accounts} />
 
         {error && <p className="error" role="alert">{error}</p>}
-        {!entries && !error && <p className="muted" role="status">Loading…</p>}
-        {entries && (
-          <div ref={list}>
+        {!entries && !error && <Placeholder />}
+        {entries && rows.length === 0 && (
+          <div className="empty">
+            <FolderIcon slot={account.colorSlot} size={72} />
+            <strong>This folder is empty</strong>
+            <span className="muted">Upload files here, or make a new folder.</span>
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div ref={list} className="file-list">
             <FileTable
               rows={paging.visible}
               focused={focused}
-              checked={checked}
               countOf={countOf}
               takeFocus={takeFocus}
               onFocus={setFocused}
-              onCheck={toggle}
-              onOpen={openFolder}
+              onOpen={activate}
               onUp={segments.length > 0 ? () => onNavigate(segments.slice(0, -1).join("/")) : undefined}
             />
             <p className="muted file-foot">
-              {checkedCount > 0
-                ? `${checkedCount} ticked. Actions still apply only to the highlighted item.`
-                : rows.length === 0
-                  ? "This folder is empty."
-                  : `${countText(paging.start, paging.visible.length, rows.length)} · Google-native files open in your browser`}
+              {countText(paging.start, paging.visible.length, rows.length)} · Double-click a folder to open it, or a file to
+              preview it
             </p>
             <Pager paging={{ ...paging, goTo: turnTo }} />
           </div>
@@ -220,13 +262,28 @@ export function Browser(props: Props) {
       </div>
 
       <SelectedPanel
+        account={account}
         entry={selected}
-        location={[account.displayName, ...segments].join(" / ")}
+        folder={path}
         count={selected ? countOf(selected.name) : undefined}
         syncedWith={selected ? pairOf(selected)?.localPath : undefined}
         onAction={act}
       />
 
+      {previewing && (
+        <PreviewDialog
+          account={account}
+          folder={path}
+          rows={rows}
+          current={previewing}
+          onShow={showPreview}
+          onDownload={(entry) => {
+            setPreviewing(null);
+            void download(entry);
+          }}
+          onClose={() => setPreviewing(null)}
+        />
+      )}
       {dialog?.dialog === "mount" && mounts.status && (
         <MountDialog account={account} status={mounts.status} onMounted={mounts.reload} onClose={() => setDialog(null)} />
       )}
@@ -275,6 +332,21 @@ export function Browser(props: Props) {
         </Dialog>
       )}
     </section>
+  );
+}
+
+/** The shape of a list, while the real one is on its way. */
+function Placeholder() {
+  return (
+    <div className="placeholder" role="status" aria-label="Loading">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="placeholder-row">
+          <span />
+          <span />
+          <span />
+        </div>
+      ))}
+    </div>
   );
 }
 

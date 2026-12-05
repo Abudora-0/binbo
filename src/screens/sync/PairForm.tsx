@@ -4,6 +4,7 @@ import type { Account, Mode, PairSettings, Schedule } from "../../api/rclone";
 import { Dialog } from "../../components/Dialog";
 import { driveStyle } from "../../components/driveStyle";
 import { FolderIcon } from "../../components/FolderIcon";
+import { Icon } from "../../components/Icon";
 import { FolderPicker } from "../../components/FolderPicker";
 import { PathText } from "../../components/PathText";
 import { Switch } from "../../components/Switch";
@@ -142,7 +143,7 @@ export function PairForm(props: Props) {
 
           <Step number={3} title="Which direction?">
             <div className="choices" role="group" aria-label="Direction">
-              {DIRECTIONS.map((direction, index) => (
+              {DIRECTIONS.map((direction) => (
                 <button
                   key={direction.mode}
                   className="choice direction"
@@ -154,9 +155,9 @@ export function PairForm(props: Props) {
                     <span className="pill">{direction.tag}</span>
                   </span>
                   <span className="direction-art" aria-hidden="true">
-                    <FolderIcon slot={(index % 3) as Account["colorSlot"]} />
+                    <Icon name="computer" size={24} />
                     {MODE_ARROWS[direction.mode]}
-                    <FolderIcon slot={((index + 1) % 3) as Account["colorSlot"]} />
+                    <FolderIcon slot={account.colorSlot} />
                   </span>
                   <span className="muted">{direction.note}</span>
                 </button>
@@ -253,7 +254,9 @@ export function PairForm(props: Props) {
           onSubmit={async () => setRemote(remoteLabel(picking))}
           onClose={() => setPicking(null)}
         >
-          <FolderPicker accountId={account.id} driveName={account.displayName} path={picking} onPath={setPicking} />
+          <div className="stack" style={driveStyle(account.colorSlot)}>
+            <FolderPicker accountId={account.id} driveName={account.displayName} path={picking} onPath={setPicking} />
+          </div>
           <p className="muted">For a new folder, type its name in the box instead.</p>
         </Dialog>
       )}

@@ -1,6 +1,6 @@
 // The only way the UI reaches rclone. Calls go through the Rust backend,
 // which keeps the RC port and its credentials to itself.
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type EngineStatus =
@@ -124,6 +124,19 @@ export const transferProgress = (job: number) => invoke<Progress>("transfer_prog
 export const cancelTransfer = (job: number) => invoke<void>("cancel_transfer", { job });
 
 export const openInBrowser = (fileId: string) => invoke<void>("open_in_browser", { fileId });
+
+/** Where an image, PDF, video or audio file can be read from while it is shown. */
+export const previewUrl = (accountId: number, path: string) =>
+  `${convertFileSrc("file", "preview")}?${new URLSearchParams({ account: String(accountId), path })}`;
+
+export interface TextPreview {
+  text: string;
+  /** Only the start of a long file is read. */
+  truncated: boolean;
+}
+
+export const previewText = (accountId: number, path: string) =>
+  invoke<TextPreview>("preview_text", { accountId, path });
 
 export type Mode = "one_way_up" | "one_way_down" | "two_way";
 export type Schedule = "manual" | "hourly" | "daily";

@@ -1,7 +1,11 @@
+import type { Account } from "../api/rclone";
 import { formatSize, plural } from "../format";
 import type { ActiveTransfer, Transfers } from "../useTransfers";
+import { DriveBadge } from "./DriveBadge";
+import { driveStyle } from "./driveStyle";
+import { Icon } from "./Icon";
 
-export function TransferList({ transfers: list }: { transfers: Transfers }) {
+export function TransferList({ transfers: list, accounts }: { transfers: Transfers; accounts: Account[] }) {
   const { transfers, waiting, cancel, cancelWaiting, dismiss } = list;
   if (transfers.length === 0 && waiting === 0) return null;
   return (
@@ -9,10 +13,17 @@ export function TransferList({ transfers: list }: { transfers: Transfers }) {
       {transfers.map((transfer) => {
         const done = transfer.progress?.finished === true;
         const failed = done && !transfer.progress?.success;
+        const account = accounts.find((each) => each.id === transfer.accountId);
         return (
-          <div key={transfer.job} className="transfer">
+          <div key={transfer.job} className="transfer" style={account && driveStyle(account.colorSlot)}>
+            <span className="transfer-direction">
+              <Icon name={transfer.direction} size={18} />
+            </span>
             <div className="transfer-text">
-              <strong>{transfer.name}</strong>
+              <span className="transfer-title">
+                <strong>{transfer.name}</strong>
+                {account && <DriveBadge account={account} />}
+              </span>
               <span className={failed ? "error" : "muted"} role={failed ? "alert" : undefined}>
                 {describe(transfer)}
               </span>

@@ -270,6 +270,8 @@ impl Process {
             .arg("rcd")
             .args(["--rc-addr", "127.0.0.1:0"])
             .args(["--rc-job-expire-duration", "24h"])
+            // Lets a file be read for preview, behind the same password.
+            .arg("--rc-serve")
             // Through the environment so they stay out of process listings.
             .env("RCLONE_RC_USER", &user)
             .env("RCLONE_RC_PASS", &secret);

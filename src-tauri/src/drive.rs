@@ -14,7 +14,11 @@ use crate::{
     rclone::client::{Client, Entry},
 };
 
+pub use crate::rclone::client::Part;
+
 const MAX_NAME_LENGTH: usize = 255;
+/// How much of a text file a preview shows.
+const TEXT_PREVIEW: u64 = 256 * 1024;
 
 /// The rclone filesystems used to reach one drive.
 #[derive(Clone)]
@@ -118,6 +122,39 @@ pub async fn storage(client: &Client, root: &Root) -> Result<Storage> {
 
 pub async fn list(client: &Client, root: &Root, path: &str) -> Result<Vec<Entry>> {
     client.list(&root.fs, path).await
+}
+
+/// Part of one file's contents, without saving it anywhere.
+pub async fn read(
+    client: &Client,
+    root: &Root,
+    path: &str,
+    start: u64,
+    limit: u64,
+) -> Result<Part> {
+    client.read(&root.fs, path, start, limit).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct TextPreview {
+    pub text: String,
+    pub truncated: bool,
+}
+
+pub async fn preview_text(client: &Client, root: &Root, path: &str) -> Result<TextPreview> {
+    let part = read(client, root, path, 0, TEXT_PREVIEW).await?;
+    if part.bytes.contains(&0) {
+        return Err(Error::Invalid(
+            "This file does not hold plain text. Download it to open it.".into(),
+        ));
+    }
+    let truncated = part
+        .total
+        .is_some_and(|total| total > part.bytes.len() as u64);
+    Ok(TextPreview {
+        text: String::from_utf8_lossy(&part.bytes).into_owned(),
+        truncated,
+    })
 }
 
 pub async fn create_folder(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {

@@ -7,5 +7,6 @@ export const driveStyle = (slot: Account["colorSlot"]) =>
     "--drive": `var(--drive-${slot})`,
     "--drive-tint": `var(--drive-${slot}-tint)`,
     "--drive-on": `var(--drive-${slot}-on)`,
+    "--drive-icon": `var(--drive-${slot}-icon)`,
     "--bar": `var(--drive-${slot})`,
   }) as CSSProperties;

@@ -9,6 +9,7 @@ import {
 import { Dialog, NameDialog } from "../components/Dialog";
 import { driveStyle } from "../components/driveStyle";
 import { FolderIcon } from "../components/FolderIcon";
+import { Icon } from "../components/Icon";
 import { formatSize } from "../format";
 import { freeText, totalText, usedPercent, type StorageMap, type StorageState } from "../useStorage";
 import type { SignIn } from "../useSignIn";
@@ -52,48 +53,47 @@ export function DrivesScreen(props: Props) {
       <section className="panel">
         <h1>Your drives</h1>
         <div className="accent-bar" />
-        {accounts.length > 0 ? (
-          <>
-            <p className="muted">{totalText(accounts, storage)}</p>
-            <ul className="drive-cards">
-              {accounts.map((account) => (
-                <li key={account.id} className="drive-card" style={driveStyle(account.colorSlot)}>
-                  <div className="drive-title">
-                    <FolderIcon slot={account.colorSlot} size={34} />
-                    <h2>{account.displayName}</h2>
-                  </div>
-                  <span className="meter">
-                    <span style={{ width: `${usedPercent(storage[account.id])}%` }} />
-                  </span>
-                  <p className="split">
-                    <span className="muted">{usedText(storage[account.id])}</span>
-                    <strong>{freeText(storage[account.id])}</strong>
-                  </p>
-                  <div className="drive-buttons">
-                    <button className="primary" onClick={() => onOpen(account.id)}>Browse</button>
-                    <button onClick={() => setRenaming(account)}>Rename</button>
-                    <button onClick={() => setReconnecting(account)} disabled={!canSignIn || signIn.pending !== null}>
-                      Reconnect
-                    </button>
-                    <button onClick={() => setRemoving(account)} disabled={!ready}>Remove</button>
-                  </div>
-                  {signIn.pending?.target === account.id ? (
-                    <SignInWaiting link={signIn.link} />
-                  ) : (
-                    <DriveProblem
-                      message={
-                        signIn.failure?.target === account.id ? signIn.failure.message : problems[account.id]
-                      }
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="muted">Add your first Google account below.</p>
-        )}
-        <AddAccount disabled={!canSignIn} signIn={signIn} onAdded={props.onAdded} />
+        <p className="muted">
+          {accounts.length > 0 ? totalText(accounts, storage) : "Add your first Google account to get started."}
+        </p>
+        <ul className="drive-cards">
+          {accounts.map((account) => (
+            <li key={account.id} className="drive-card" style={driveStyle(account.colorSlot)}>
+              <div className="drive-title">
+                <FolderIcon slot={account.colorSlot} size={46} />
+                <h2>{account.displayName}</h2>
+              </div>
+              <div className="drive-space">
+                <p className="drive-free">{freeText(storage[account.id])}</p>
+                <span className="meter">
+                  <span style={{ width: `${usedPercent(storage[account.id])}%` }} />
+                </span>
+                <p className="muted">{usedText(storage[account.id])}</p>
+              </div>
+              {signIn.pending?.target === account.id ? (
+                <SignInWaiting link={signIn.link} />
+              ) : (
+                <DriveProblem
+                  message={signIn.failure?.target === account.id ? signIn.failure.message : problems[account.id]}
+                />
+              )}
+              <div className="drive-buttons">
+                <button className="primary" onClick={() => onOpen(account.id)}>
+                  <Icon name="open" />
+                  Browse files
+                </button>
+                <button onClick={() => setRenaming(account)}>Rename</button>
+                <button onClick={() => setReconnecting(account)} disabled={!canSignIn || signIn.pending !== null}>
+                  Reconnect
+                </button>
+                <button onClick={() => setRemoving(account)} disabled={!ready}>Remove</button>
+              </div>
+            </li>
+          ))}
+          <li className="drive-card add-drive">
+            <AddAccount disabled={!canSignIn} signIn={signIn} onAdded={props.onAdded} />
+          </li>
+        </ul>
       </section>
 
       {/* Needed before the first sign-in. Afterwards it lives in Settings. */}
