@@ -1,55 +1,158 @@
-# Binbo
+<p align="center">
+  <a href="https://binbo-drive.vercel.app"><img src="site/assets/mark.svg" width="120" height="120" alt="Binbo logo: three documents in a blue storage box"></a>
+</p>
 
-A small Windows desktop app that manages several Google Drive accounts in one place.
-It is a GUI on top of [rclone](https://rclone.org/), built with Tauri 2 and React.
+<h1 align="center">binbo</h1>
 
-- Spec and milestones: [docs/SPEC.md](docs/SPEC.md)
-- Google sign-in setup: [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md)
+<p align="center">Every Google Drive you have, in one Windows app.</p>
 
-## Prerequisites
-- Node 22 or newer and pnpm
-- Rust (stable, MSVC) and the Visual Studio C++ build tools with a Windows SDK
-- WebView2 (part of Windows 11)
-- rclone 1.68 or newer: `winget install Rclone.Rclone`
+<p align="center">
+  <a href="https://binbo-drive.vercel.app">Website</a> |
+  <a href="https://binbo-drive.vercel.app/download">Download for Windows</a> |
+  <a href="https://binbo-drive.vercel.app/setup">Setup guide</a>
+</p>
 
-## Run
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.0.0-2f6fdb" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri&logoColor=white" alt="Tauri 2">
+  <img src="https://img.shields.io/badge/Rust-backend-b7410e?logo=rust&logoColor=white" alt="Rust backend">
+  <img src="https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white" alt="React 19">
+  <img src="https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white" alt="TypeScript 7">
+  <img src="https://img.shields.io/badge/rclone-1.74.3-1f7a45" alt="rclone 1.74.3">
+  <img src="https://img.shields.io/badge/price-free-f2b705" alt="Free">
+</p>
+
+<p align="center">
+  <code>google-drive</code> <code>rclone</code> <code>tauri</code> <code>rust</code> <code>react</code>
+  <code>windows</code> <code>file-sync</code> <code>backup</code> <code>multi-account</code> <code>desktop-app</code>
+</p>
+
+Binbo is for people with a personal Drive, a university one, a work one, and no wish to keep
+signing in and out. Each account gets its own folder tab with its address and free space. You can
+browse the files, preview them, and keep folders on your PC in step with folders in Drive.
+[rclone](https://rclone.org/) does the file work underneath.
+
+## What it does
+
+- Shows several Google Drive accounts side by side, with the storage used in each and the free
+  space across all of them.
+- Uploads, downloads, renames, moves and trashes files, and makes new folders.
+- Previews images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in the browser.
+- Syncs folder pairs up, down or both ways, by hand, every hour or every day.
+- Does a dry run before a new pair syncs, so you see each file that would be added, updated or
+  removed.
+- Stops and asks you to type a confirmation when a sync would remove more than 20% of a pair. You
+  can set the limit to 10% or 30%.
+- Sends removed files to the Drive trash or the Recycle Bin.
+- Keeps running in the tray, with Ctrl Alt B to bring the window back.
+- Mounts a drive as a letter in File Explorer, if WinFsp is installed.
+- Follows the Windows light or dark theme, or the one you pick.
+
+## Install
+
+Download the installer from [the website](https://binbo-drive.vercel.app/#download) or from this
+repository's releases. It installs for the current user without admin rights and includes rclone.
+The installer is not code signed yet, so Windows SmartScreen warns you the first time. Choose
+"More info", then "Run anyway".
+
+Binbo signs in with a Google app that you create yourself. It takes about 10 minutes, once, and
+the app shows the steps. They are also in [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md).
+
+To update, run a newer installer. Uninstalling keeps your drives, pairs and settings unless you
+tick the box to delete the application data. Entries in Windows Credential Manager stay either way.
+
+## How it behaves
+
+### Two-way sync
+
+Two-way is chosen per pair and runs `rclone bisync`. The first sync only adds files. Where the two
+copies of a file differ, both are kept and the one on this PC is renamed with a `.conflict` number.
+A file later edited on both sides is also kept twice.
+
+Scheduled runs only carry new files across, and removing or replacing a file on either side waits
+for a review. Files removed or replaced on this PC go to the Recycle Bin. Files removed in the
+drive go to the Drive trash. Files ending in `.binbo-partial` are never synced.
+
+### Expired sign-ins
+
+If Google stops accepting a drive's sign-in, choose "Reconnect" on the Drives screen and sign in
+with the same Google account. Pairs and their history stay, and each pair waits for a new review.
+Reconnecting is also how a drive picks up a changed client ID or secret.
+
+### Mounting drives
+
+Mounting needs [WinFsp](https://winfsp.dev/) (`winget install WinFsp.WinFsp`). Everything else
+works without it. A mounted drive can be read and written, what you delete there goes to the Drive
+trash, and Binbo mounts it again at each start until you unmount it.
+
+### Running in the background
+
+Scheduled checks only happen while Binbo is running, in a window or in the tray. One that fails or
+is interrupted is tried again after 15 minutes. "Start Binbo with Windows" records the program that
+is running when you turn it on, so turn it on from an installed build. A development build needs the
+dev server.
+
+### Where your data lives
+
+`%LOCALAPPDATA%\app.binbo.desktop` holds the database, logs, the encrypted rclone config, the
+two-way sync history and the cache for files being written to mounted drives. The config password
+and the Google client secret are in Windows Credential Manager. Binbo has no server of its own and
+collects no analytics.
+
+## Development
+
+You need Node 22 or newer with pnpm, stable Rust (MSVC) with the Visual Studio C++ build tools and
+a Windows SDK, WebView2 (part of Windows 11) and rclone 1.68 or newer
+(`winget install Rclone.Rclone`).
+
 ```powershell
 pnpm install
 pnpm app
 ```
 
-`pnpm app` copies your installed rclone into `src-tauri/binaries/` (set `RCLONE_PATH` to use
-another one) and starts the app in development mode.
+`pnpm app` copies your installed rclone into `src-tauri/binaries/` (set `RCLONE_PATH` to use another
+one) and starts the app in development mode.
 
-## Test
+### Tests
+
 ```powershell
 pnpm sidecar
 pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Two tests are skipped by default because they leave a few small test files in your
-Recycle Bin. Run them after changing down-sync or two-way sync:
+Two tests are skipped by default because they leave a few small test files in your Recycle Bin. Run
+them after changing down-sync or two-way sync:
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --test sync -- --ignored
 ```
 
-## Build the installer
+### Installer
+
 ```powershell
-pnpm install
 pnpm tauri build
 ```
 
-The installer is written to `src-tauri/target/release/bundle/nsis/`. It installs for the
-current user without admin rights and brings its own copy of rclone. It is not code signed,
-so Windows SmartScreen warns the first time: choose "More info", then "Run anyway".
+The installer is written to `src-tauri/target/release/bundle/nsis/`.
 
-To update, run a newer installer. Uninstalling keeps your drives, pairs and settings unless
-you tick the box to delete the application data. Entries in Windows Credential Manager stay
-either way.
+### Website
 
-## Layout
+The landing page in [site/](site) is plain HTML, CSS and JavaScript, hosted in the Vercel project
+`binbo-drive`. It serves the installer itself. After a new build, update the version and SHA-256 in
+`site/index.html` and the file name in `site/vercel.json`, then copy the installer in and deploy:
+
+```powershell
+node scripts/site.mjs
+```
+
+```powershell
+vercel deploy --prod --cwd site
+```
+
+### Layout
+
 | Path | Contents |
 |---|---|
 | `src/` | React UI. `src/api/rclone.ts` is its only route to the backend. |
@@ -61,33 +164,12 @@ either way.
 | `src-tauri/src/problem.rs` | Plain messages for rclone errors, with credentials masked |
 | `src-tauri/src/preferences.rs` | The settings, their defaults and allowed values |
 | `src-tauri/src/platform/` | Everything specific to one operating system |
+| `site/` | Landing page, setup guide and privacy policy |
 
-## Two-way sync
-Two-way is chosen per pair and runs `rclone bisync`. The first sync only adds files; where
-the two copies of a file differ, both are kept and the one on this PC is renamed with a
-`.conflict` number. Later, a file edited on both sides is also kept twice.
+The build spec and milestones are in [docs/SPEC.md](docs/SPEC.md).
 
-Scheduled runs only carry new files across. Removing or replacing a file on either side
-waits for a review. Files removed or replaced on this PC go to the Recycle Bin, and files
-removed in the drive go to the Drive trash. Files ending in `.binbo-partial` are never synced.
+## Credits
 
-## Expired sign-ins
-If Google stops accepting a drive's sign-in, choose "Reconnect" on the Drives screen and
-sign in with the same Google account. Pairs and their history stay, and each pair waits for
-a new review. Reconnecting is also how a drive picks up a changed client ID or secret.
-
-## Mounting drives
-Mounting needs [WinFsp](https://winfsp.dev/): `winget install WinFsp.WinFsp`. Everything
-else works without it. A mounted drive can be read and written, what you delete there goes
-to the Drive trash, and Binbo mounts it again at each start until you unmount it.
-
-## Running in the background
-Scheduled checks only happen while Binbo is running, in a window or in the tray. One that
-fails or is interrupted is tried again after 15 minutes.
-"Start Binbo with Windows" records the program that is running when you turn it on, so
-turn it on from an installed build: a development build needs the dev server.
-
-## Where data lives
-`%LOCALAPPDATA%\app.binbo.desktop` holds the database, logs, the encrypted rclone config,
-the two-way sync history and the cache for files being written to mounted drives.
-The config password and Google client secret are in Windows Credential Manager.
+Binbo is built on [rclone](https://rclone.org/) by Nick Craig-Wood and contributors. Its license
+and the font licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Binbo is not
+affiliated with or endorsed by Google.
