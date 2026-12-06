@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Installer artwork</title>
+<!-- Source for sidebar.bmp (#sidebar, 164x314) and header.bmp (#header, 150x57). -->
+<style>
+  @font-face {
+    font-family: "Young Serif";
+    src: url("../../site/assets/fonts/young-serif-latin-400-normal.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: "Schibsted Grotesk";
+    font-weight: 500;
+    src: url("../../site/assets/fonts/schibsted-grotesk-latin-500-normal.woff2") format("woff2");
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; overflow: hidden; }
+  .scene { display: none; position: relative; overflow: hidden; }
+  :target { display: block; }
+
+  #sidebar {
+    width: 164px;
+    height: 314px;
+    background: #14213d;
+    color: #fffef6;
+    text-align: center;
+  }
+  #sidebar svg { display: block; width: 92px; height: 92px; margin: 34px auto 0; }
+  #sidebar .word { margin-top: 6px; font: 400 34px/1 "Young Serif", Georgia, serif; }
+  #sidebar .line {
+    width: 124px;
+    margin: 12px auto 0;
+    color: #b4c1dd;
+    font: 500 12px/1.45 "Schibsted Grotesk", "Segoe UI", sans-serif;
+  }
+  #sidebar .tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 60px; }
+  #sidebar .tabs i {
+    position: absolute;
+    bottom: 8px;
+    width: 64px;
+    clip-path: polygon(0 100%, 0 9px, 8px 0, calc(100% - 16px) 0, 100% 100%);
+  }
+  #sidebar .tabs i:nth-child(1) { left: 12px; height: 44px; background: #6fa1f5; }
+  #sidebar .tabs i:nth-child(2) { left: 56px; height: 34px; background: #5fcb8a; }
+  #sidebar .tabs i:nth-child(3) { left: 100px; height: 26px; background: #f5c531; }
+  #sidebar .tabs::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 8px;
+    background: #f5f1d6;
+  }
+
+  #header {
+    width: 150px;
+    height: 57px;
+    background: #ffffff;
+    color: #14213d;
+  }
+  #header .brand { position: absolute; right: 10px; top: 9px; display: flex; align-items: center; gap: 7px; }
+  #header svg { width: 40px; height: 40px; }
+  #header .word { font: 400 27px/1 "Young Serif", Georgia, serif; padding-bottom: 3px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="logo" viewBox="0 0 100 100">
+      <g transform="translate(16 8) rotate(-9 13 50)"><path fill="#5fcb8a" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/><path fill="#fff" fill-opacity=".5" d="M17 0V6a3 3 0 0 0 3 3H26Z"/><path d="M6 18H20M6 24H20M6 30H14" stroke="#08210f" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(58 8) rotate(9 13 50)"><path fill="#b9d3fa" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/><path fill="#fff" fill-opacity=".55" d="M17 0V6a3 3 0 0 0 3 3H26Z"/><path d="M6 18H20M6 24H20M6 30H14" stroke="#1f3a8a" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(37 2)"><path fill="#f5c531" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/><path fill="#fff" fill-opacity=".55" d="M17 0V6a3 3 0 0 0 3 3H26Z"/><path d="M6 18H20M6 24H20M6 30H14" stroke="#2b2100" stroke-opacity=".65" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>
+      <rect x="12" y="46" width="76" height="46" rx="7" fill="#6fa1f5"/>
+      <rect x="8" y="40" width="84" height="12" rx="6" fill="#4a73d8"/>
+      <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity=".9"/>
+    </symbol>
+    <symbol id="logo-light" viewBox="0 0 100 100">
+      <g transform="translate(16 8) rotate(-9 13 50)"><path fill="#2e9e5b" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/><path fill="#fff" fill-opacity=".5" d="M17 0V6a3 3 0 0 0 3 3H26Z"/><path d="M6 18H20M6 24H20M6 30H14" stroke="#fff" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(58 8) rotate(9 13 50)"><path fill="#9cc0f7" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/><path fill="#fff" fill-opacity=".55" d="M17 0V6a3 3 0 0 0 3 3H26Z"/><path d="M6 18H20M6 24H20M6 30H14" stroke="#1f3a8a" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>
+      <g transform="translate(37 2)"><path fill="#f2b705" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/><path fill="#fff" fill-opacity=".55" d="M17 0V6a3 3 0 0 0 3 3H26Z"/><path d="M6 18H20M6 24H20M6 30H14" stroke="#2b2100" stroke-opacity=".65" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>
+      <rect x="12" y="46" width="76" height="46" rx="7" fill="#2f6fdb"/>
+      <rect x="8" y="40" width="84" height="12" rx="6" fill="#1f3a8a"/>
+      <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity=".9"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="scene" id="sidebar">
+  <svg><use href="#logo"/></svg>
+  <div class="word">binbo</div>
+  <div class="line">All your Google Drives in one window.</div>
+  <div class="tabs"><i></i><i></i><i></i></div>
+</div>
+
+<div class="scene" id="header">
+  <div class="brand"><svg><use href="#logo-light"/></svg><span class="word">binbo</span></div>
+</div>
+</body>
+</html>

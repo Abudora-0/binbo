@@ -28,6 +28,17 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "Binbo",
+    "copyright": "Binbo",
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "headerImage": "nsis/header.bmp",
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    },
     "externalBin": ["binaries/rclone"],
     "resources": { "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md" },
     "icon": [
