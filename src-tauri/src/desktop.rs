@@ -8,14 +8,16 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 use tokio::{sync::broadcast::error::RecvError, time::sleep};
 
 use crate::{
     commands::App,
     error::Result,
-    platform,
+    platform::{self, Area},
     preferences::{Preferences, ThemeChoice},
     rclone::engine::Status,
+    sign_in::Popup,
     sync::{Event, Pair},
     tray::{self, Badge},
 };
@@ -71,6 +73,33 @@ pub fn show_main(app: &AppHandle) {
         let _ = reveal(&window);
         let _ = window.set_focus();
     }
+}
+
+/// Shows a Google sign-in in a small window over Binbo, or failing that in the
+/// browser as usual.
+pub fn show_sign_in(app: &AppHandle, link: &str) -> Option<Box<dyn Popup>> {
+    let popup = main_area(app).and_then(|over| platform::current().open_popup(link, over));
+    if popup.is_none() {
+        // The screen also spells the address out, should this fail.
+        if app.opener().open_url(link, None::<&str>).is_err() {
+            log::warn!("could not open the browser for a sign-in");
+        }
+    }
+    popup
+}
+
+/// Where the main window is on screen.
+fn main_area(app: &AppHandle) -> Option<Area> {
+    let window = app.get_webview_window(MAIN)?;
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(Area {
+        x: position.x,
+        y: position.y,
+        width: size.width as i32,
+        height: size.height as i32,
+        scale: window.scale_factor().ok()?,
+    })
 }
 
 /// Hides a window and its page. WebView2 does not notice a hidden window by

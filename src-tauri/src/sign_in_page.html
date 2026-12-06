@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ if .OK }}Binbo is connected{{ else }}Binbo sign-in did not finish{{ end }}</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ground: #f5f1d6;
+    --panel: #fffef6;
+    --ink: #14213d;
+    --muted: #47557a;
+    --rule: #dad6a8;
+    --accent: #2f6fdb;
+    --problem: #c98a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0f1a2e;
+      --panel: #16233b;
+      --ink: #eef3ff;
+      --muted: #a9b7d6;
+      --rule: #2a3a5c;
+      --accent: #6fa1f5;
+      --problem: #f5c531;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    margin: 0;
+    padding: 24px;
+    background: var(--ground);
+    color: var(--ink);
+    font: 15px/1.55 "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+  }
+  main {
+    width: min(100%, 380px);
+    padding: 36px 30px 32px;
+    border: 1px solid var(--rule);
+    border-top: 5px solid var(--accent);
+    border-radius: 6px 22px 22px 22px;
+    background: var(--panel);
+    text-align: center;
+  }
+  main.failed { border-top-color: var(--problem); }
+  svg { width: 92px; height: 92px; }
+  h1 {
+    margin: 18px 0 8px;
+    font: 400 28px/1.15 "Young Serif", Georgia, serif;
+  }
+  p { margin: 0; color: var(--muted); }
+  .detail {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+</style>
+</head>
+<body>
+<main{{ if not .OK }} class="failed"{{ end }}>
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+    <g transform="translate(16 8) rotate(-9 13 50)"><path fill="#2e9e5b" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/></g>
+    <g transform="translate(58 8) rotate(9 13 50)"><path fill="#9cc0f7" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/></g>
+    <g transform="translate(37 2)"><path fill="#f2b705" d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z"/></g>
+    <rect x="12" y="46" width="76" height="46" rx="7" fill="#2f6fdb"/>
+    <rect x="8" y="40" width="84" height="12" rx="6" fill="#1f3a8a"/>
+    <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity="0.9"/>
+  </svg>
+  {{ if .OK }}
+  <h1>You're signed in</h1>
+  <p>Binbo is finishing up. You can close this window and go back to it.</p>
+  {{ else }}
+  <h1>Sign-in did not finish</h1>
+  <p>Nothing was changed. Close this window and try again from Binbo.</p>
+  <p class="detail">{{ .Name }}{{ if .Description }}: {{ .Description }}{{ end }}</p>
+  {{ end }}
+</main>
+</body>
+</html>

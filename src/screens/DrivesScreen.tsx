@@ -137,7 +137,7 @@ export function DrivesScreen(props: Props) {
           onClose={() => setReconnecting(null)}
         >
           <p>
-            Your browser opens so you can sign in. Choose the same Google account as before
+            A Google sign-in window opens. Choose the same account as before
             {reconnecting.email && <>: <strong>{reconnecting.email}</strong></>}.
           </p>
           <p className="muted">Sync pairs and their history stay. Each pair waits for a new review before it runs.</p>

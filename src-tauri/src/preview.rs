@@ -7,7 +7,7 @@ use tauri::{
     Manager, Runtime, UriSchemeContext, UriSchemeResponder,
 };
 
-use crate::{commands::App, drive, error::Result};
+use crate::commands::App;
 
 pub const SCHEME: &str = "preview";
 
@@ -36,7 +36,11 @@ async fn respond(
     app: &App,
     request: &Request<Vec<u8>>,
 ) -> std::result::Result<Response<Vec<u8>>, Refusal> {
-    let (account, path) = target(&request.uri().to_string())
+    let Target {
+        account,
+        path,
+        file,
+    } = target(&request.uri().to_string())
         .ok_or((StatusCode::BAD_REQUEST, "No file was named.".to_owned()))?;
     let kind = content_type(&path).ok_or((
         StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -52,7 +56,8 @@ async fn respond(
         Some((start, end)) => (start, piece(start, end)),
         None => (0, MAX_WHOLE),
     };
-    let part = read(app, account, &path, start, limit)
+    let part = app
+        .read(account, &path, file.as_deref(), start, limit)
         .await
         .map_err(|error| (StatusCode::BAD_GATEWAY, error.user_message()))?;
 
@@ -92,11 +97,6 @@ async fn respond(
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
 }
 
-async fn read(app: &App, account: i64, path: &str, start: u64, limit: u64) -> Result<drive::Part> {
-    let (client, root) = app.drive(account)?;
-    drive::read(&client, &root, path, start, limit).await
-}
-
 fn refusal(status: StatusCode, message: String) -> Response<Vec<u8>> {
     let mut response = Response::new(message.into_bytes());
     *response.status_mut() = status;
@@ -107,17 +107,27 @@ fn refusal(status: StatusCode, message: String) -> Response<Vec<u8>> {
     response
 }
 
-/// The account and file named by `?account=1&path=Folder/photo.jpg`.
-fn target(url: &str) -> Option<(i64, String)> {
+#[derive(Debug, PartialEq)]
+struct Target {
+    account: i64,
+    path: String,
+    /// The Drive id, sent when the path alone could mean more than one file.
+    file: Option<String>,
+}
+
+/// The file named by `?account=1&path=Folder/photo.jpg`, with `&file=<id>` if needed.
+fn target(url: &str) -> Option<Target> {
     let url = reqwest::Url::parse(url).ok()?;
     let value = |name: &str| {
         url.query_pairs()
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into_owned())
     };
-    let account = value("account")?.parse().ok()?;
-    let path = value("path").filter(|path| !path.is_empty())?;
-    Some((account, path))
+    Some(Target {
+        account: value("account")?.parse().ok()?,
+        path: value("path").filter(|path| !path.is_empty())?,
+        file: value("file"),
+    })
 }
 
 /// The first range of a `Range` header, as its first byte and, if given, its last.
@@ -164,7 +174,12 @@ mod tests {
     #[test]
     fn reads_the_file_from_the_address() {
         let url = "http://preview.localhost/file?account=2&path=My+photos%2Fa%26b%23.jpg";
-        assert_eq!(target(url), Some((2, "My photos/a&b#.jpg".to_owned())));
+        let found = target(url).unwrap();
+        assert_eq!(found.account, 2);
+        assert_eq!(found.path, "My photos/a&b#.jpg");
+        assert_eq!(found.file, None);
+        let twin = target(&format!("{url}&file=1a-B")).unwrap();
+        assert_eq!(twin.file.as_deref(), Some("1a-B"));
         assert_eq!(target("http://preview.localhost/file?account=2"), None);
     }
 

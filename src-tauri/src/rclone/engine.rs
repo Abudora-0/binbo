@@ -32,7 +32,6 @@ const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const MAX_CRASHES: usize = 5;
 
 const SERVING_PREFIX: &str = "Serving remote control on ";
-const SIGN_IN_PREFIX: &str = "http://127.0.0.1:53682/auth?";
 
 pub type PasswordSource = Box<dyn Fn() -> Result<String> + Send + Sync>;
 
@@ -79,7 +78,6 @@ enum Control {
 pub struct Engine {
     launch: Arc<Launch>,
     state: watch::Receiver<State>,
-    sign_in_link: Arc<watch::Sender<Option<String>>>,
     control: mpsc::Sender<Control>,
 }
 
@@ -91,13 +89,11 @@ impl Engine {
             client: None,
         });
         let (control, commands) = mpsc::channel(4);
-        let sign_in_link = Arc::new(watch::Sender::new(None));
         let launch = Arc::new(launch);
-        let supervisor = supervise(launch.clone(), state_sender, commands, sign_in_link.clone());
+        let supervisor = supervise(launch.clone(), state_sender, commands);
         let engine = Self {
             launch,
             state,
-            sign_in_link,
             control,
         };
         (engine, supervisor)
@@ -125,15 +121,6 @@ impl Engine {
         self.state.clone()
     }
 
-    /// The local URL rclone is waiting on during a sign-in.
-    pub fn sign_in_link(&self) -> Option<String> {
-        self.sign_in_link.borrow().clone()
-    }
-
-    pub fn clear_sign_in_link(&self) {
-        self.sign_in_link.send_replace(None);
-    }
-
     pub async fn restart(&self) {
         let _ = self.control.send(Control::Restart).await;
     }
@@ -157,7 +144,6 @@ async fn supervise(
     launch: Arc<Launch>,
     state: watch::Sender<State>,
     mut commands: mpsc::Receiver<Control>,
-    sign_in_link: Arc<watch::Sender<Option<String>>>,
 ) {
     let publish = |status: Status, client: Option<Client>| {
         log::info!("sync engine: {status:?}");
@@ -167,7 +153,7 @@ async fn supervise(
     let mut recovered_from: Option<String> = None;
 
     loop {
-        let next = match Process::spawn(&launch, sign_in_link.clone()).await {
+        let next = match Process::spawn(&launch).await {
             Ok(mut process) => {
                 publish(
                     Status::Ready {
@@ -254,10 +240,7 @@ struct Process {
 }
 
 impl Process {
-    async fn spawn(
-        launch: &Launch,
-        sign_in_link: Arc<watch::Sender<Option<String>>>,
-    ) -> Result<Self> {
+    async fn spawn(launch: &Launch) -> Result<Self> {
         let password = (launch.password)()?;
         config::ensure_encrypted(&launch.binary, &launch.config, &password).await?;
 
@@ -287,7 +270,7 @@ impl Process {
         let url = timeout(STARTUP_TIMEOUT, serving_url(&mut lines))
             .await
             .map_err(|_| Error::Rclone("timed out while starting".into()))??;
-        tokio::spawn(drain(lines, sign_in_link));
+        tokio::spawn(drain(lines));
 
         let client = Client::new(url, user, secret)?;
         let version = client.version().await?;
@@ -359,20 +342,9 @@ fn parse_serving_url(line: &str) -> Option<&str> {
     url.starts_with("http://127.0.0.1:").then_some(url)
 }
 
-fn parse_sign_in_link(line: &str) -> Option<&str> {
-    let start = line.find(SIGN_IN_PREFIX)?;
-    line[start..].split_whitespace().next()
-}
-
 /// rclone's stderr has to be read for as long as it runs, or it blocks.
-async fn drain(
-    mut lines: Lines<BufReader<ChildStderr>>,
-    sign_in_link: Arc<watch::Sender<Option<String>>>,
-) {
+async fn drain(mut lines: Lines<BufReader<ChildStderr>>) {
     while let Ok(Some(line)) = lines.next_line().await {
-        if let Some(link) = parse_sign_in_link(&line) {
-            sign_in_link.send_replace(Some(link.to_owned()));
-        }
         if line.contains(" ERROR ") || line.contains(" CRITICAL") {
             log::warn!("rclone: {}", redact(&line));
         }
@@ -393,14 +365,5 @@ mod tests {
     fn refuses_a_non_loopback_address() {
         let line = "NOTICE: Serving remote control on http://0.0.0.0:5572/";
         assert_eq!(parse_serving_url(line), None);
-    }
-
-    #[test]
-    fn finds_the_sign_in_link() {
-        let line = "ERROR : please go to the following link: http://127.0.0.1:53682/auth?state=abc";
-        assert_eq!(
-            parse_sign_in_link(line),
-            Some("http://127.0.0.1:53682/auth?state=abc")
-        );
     }
 }

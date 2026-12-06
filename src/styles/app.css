@@ -4,6 +4,12 @@
   scrollbar-width: none;
 }
 
+/* WebView2 would otherwise drag the whole window past its ends and spring back. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   background: var(--ground);
@@ -53,31 +59,38 @@ p {
   flex: 0 0 auto;
 }
 
-/* Navigation bar */
+/*
+ * Navigation bar: the front of a filing cabinet. Sections are folder tabs, and
+ * the open one is pulled up to join the strip of page showing under the bar.
+ */
 
 .navbar {
   position: sticky;
   top: 0;
   z-index: 20;
-  border-bottom: 1px solid var(--nav-edge);
+  border-bottom: var(--nav-lip) solid var(--ground);
   background: var(--nav-bg);
   color: var(--nav-ink);
   user-select: none;
-  /* The logo takes its dark-ground colors here in both themes. */
+  /* The logo and drives take their dark-ground colors here in both themes. */
   --logo-file-left: #5fcb8a;
   --logo-file-left-lines: #08210f;
   --logo-file-middle: #f5c531;
   --logo-file-right: #b9d3fa;
   --logo-body: #6fa1f5;
   --logo-rim: #4a73d8;
+  --drive-0-icon: #6fa1f5;
+  --drive-1-icon: #5fcb8a;
+  --drive-2-icon: #f5c531;
+  --drive-3-icon: #79bff0;
 }
 
 .navbar-inner {
   display: flex;
   align-items: center;
-  gap: clamp(10px, 2.4vw, 32px);
+  gap: clamp(10px, 2.6vw, 36px);
   max-width: 1360px;
-  height: var(--nav-height);
+  height: calc(var(--nav-height) - var(--nav-lip));
   margin: 0 auto;
   padding: 0 clamp(16px, 3vw, 40px);
 }
@@ -85,15 +98,17 @@ p {
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 27px;
+  line-height: 1;
 }
 
 .nav {
   display: flex;
-  gap: 4px;
+  align-self: flex-end;
+  align-items: flex-end;
+  gap: 2px;
 }
 
 .navbar button {
@@ -106,23 +121,44 @@ p {
   white-space: nowrap;
 }
 
-.navbar button:hover:not([aria-current="page"]) {
-  background: var(--nav-hover);
-  color: var(--nav-ink);
-}
-
 .navbar button:focus-visible {
   outline-color: var(--nav-ink);
 }
 
-.nav button {
-  padding: 9px 14px;
+.navbar .nav button {
+  height: 38px;
+  padding: 0 28px 0 20px;
+  border-radius: 0;
+  background: var(--nav-tab);
+  font-size: 14px;
+  clip-path: polygon(0 100%, 0 10px, 9px 0, calc(100% - 18px) 0, 100% 100%);
+  transform: none;
+  transition: height 140ms ease;
 }
 
-.nav button[aria-current="page"] {
-  background: var(--nav-active-bg);
-  color: var(--nav-active-ink);
+.navbar .nav button:hover:not([aria-current="page"]) {
+  height: 42px;
+  background: var(--nav-tab-hover);
+  color: var(--nav-ink);
+}
+
+.navbar .nav button[aria-current="page"] {
+  height: 50px;
+  /* Overlaps the strip so no seam shows between them at 125% scaling. */
+  margin-bottom: -1px;
+  background: var(--ground);
+  color: var(--ink);
   font-weight: 700;
+}
+
+.nav button[aria-current="page"] .icon {
+  color: var(--accent);
+}
+
+/* The clip path would cut off a focus ring. */
+.navbar .nav button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .nav-count {
@@ -154,32 +190,50 @@ p {
 .navbar-end {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   margin-left: auto;
 }
 
-.total {
+.navbar .total {
+  gap: 14px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  font-size: 12px;
+}
+
+.total-text {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 5px;
-  color: var(--nav-muted);
-  font-size: 12.5px;
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 1.35;
 }
 
-.total strong {
+.total-text strong {
   color: var(--nav-ink);
+  font-size: 14px;
 }
 
-.total-bar {
+/* Files standing in a drawer. */
+.total-files {
   display: flex;
-  width: 150px;
-  height: 5px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--nav-hover);
+  gap: 3px;
+  padding: 0 3px 2px;
+  border-bottom: 4px solid var(--logo-rim);
+  border-radius: 2px;
+}
+
+.total-file {
+  display: flex;
+  align-items: flex-end;
+  width: 11px;
+  height: 28px;
+  background: color-mix(in srgb, var(--drive-icon) 28%, transparent);
+  clip-path: polygon(0 0, 6px 0, 100% 5px, 100% 100%, 0 100%);
+}
+
+.total-file > span {
+  width: 100%;
+  background: var(--drive-icon);
 }
 
 .navbar .theme-toggle {
@@ -187,12 +241,17 @@ p {
   width: 38px;
   height: 38px;
   padding: 0;
-  background: var(--nav-hover);
+  background: var(--nav-tab);
   color: var(--nav-ink);
 }
 
+.navbar .total:hover,
+.navbar .theme-toggle:hover {
+  background: var(--nav-tab-hover);
+}
+
 @media (max-width: 980px) {
-  .total {
+  .total-text {
     display: none;
   }
 }
@@ -200,6 +259,10 @@ p {
 @media (max-width: 760px) {
   .nav .icon {
     display: none;
+  }
+
+  .navbar .nav button {
+    padding: 0 24px 0 16px;
   }
 }
 
@@ -2285,5 +2348,9 @@ button.choice .account-email {
   .nav-busy,
   .placeholder-row span {
     animation: none;
+  }
+
+  .navbar .nav button {
+    transition: none;
   }
 }

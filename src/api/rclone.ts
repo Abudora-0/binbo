@@ -131,9 +131,16 @@ export const cancelTransfer = (job: number) => invoke<void>("cancel_transfer", {
 
 export const openInBrowser = (fileId: string) => invoke<void>("open_in_browser", { fileId });
 
-/** Where an image, PDF, video or audio file can be read from while it is shown. */
-export const previewUrl = (accountId: number, path: string) =>
-  `${convertFileSrc("file", "preview")}?${new URLSearchParams({ account: String(accountId), path })}`;
+/**
+ * Where an image, PDF, video or audio file can be read from while it is shown.
+ * `file` is its Drive id, for a name shared with another item.
+ */
+export const previewUrl = (accountId: number, path: string, file: string | null) =>
+  `${convertFileSrc("file", "preview")}?${new URLSearchParams({
+    account: String(accountId),
+    path,
+    ...(file && { file }),
+  })}`;
 
 export interface TextPreview {
   text: string;
@@ -141,8 +148,8 @@ export interface TextPreview {
   truncated: boolean;
 }
 
-export const previewText = (accountId: number, path: string) =>
-  invoke<TextPreview>("preview_text", { accountId, path });
+export const previewText = (accountId: number, path: string, file: string | null) =>
+  invoke<TextPreview>("preview_text", { accountId, path, file });
 
 export type Mode = "one_way_up" | "one_way_down" | "two_way";
 export type Schedule = "manual" | "hourly" | "daily";

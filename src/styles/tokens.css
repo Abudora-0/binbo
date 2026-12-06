@@ -49,12 +49,10 @@
 
   /* The navigation bar is the dark tile the app icon sits on. */
   --nav-bg: #14213d;
-  --nav-edge: #14213d;
   --nav-ink: #fffef6;
   --nav-muted: #b4c1dd;
-  --nav-hover: rgba(255, 254, 246, 0.1);
-  --nav-active-bg: #f5f1d6;
-  --nav-active-ink: #14213d;
+  --nav-tab: #212e4a;
+  --nav-tab-hover: #2e3b58;
 
   --file-folder: #f2b705;
   --file-folder-glyph: #2b2100;
@@ -84,7 +82,9 @@
   --file-other: #8d8c63;
   --file-other-glyph: #ffffff;
 
-  --nav-height: 64px;
+  /* The bar's height, including the strip of page under it. */
+  --nav-height: 72px;
+  --nav-lip: 6px;
   --shadow: 0 18px 40px -26px rgba(20, 33, 61, 0.45);
   --mono: ui-monospace, Consolas, monospace;
   --serif: "Young Serif", Georgia, serif;
@@ -115,13 +115,12 @@
   --warning-border: #f5c531;
   --warning-ink: #fbefc4;
 
-  --nav-bg: #0a1222;
-  --nav-edge: #2a3a5c;
+  /* Lighter than the page here, so the open tab still reads as part of it. */
+  --nav-bg: #223356;
   --nav-ink: #eef3ff;
-  --nav-muted: #a9b7d6;
-  --nav-hover: rgba(238, 243, 255, 0.08);
-  --nav-active-bg: #eef3ff;
-  --nav-active-ink: #0a1530;
+  --nav-muted: #b8c5e2;
+  --nav-tab: #2c3e63;
+  --nav-tab-hover: #384b73;
 
   --drive-0: #6fa1f5;
   --drive-0-tint: #1b2d55;

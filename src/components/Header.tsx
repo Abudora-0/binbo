@@ -1,7 +1,8 @@
 import type { Account, Pair } from "../api/rclone";
 import { formatSize, plural } from "../format";
 import type { Theme } from "../theme";
-import type { StorageMap } from "../useStorage";
+import { freeText, usedPercent, type StorageMap } from "../useStorage";
+import { driveStyle } from "./driveStyle";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 
@@ -34,7 +35,7 @@ export function Header({ theme, onToggleTheme, section, onSection, accounts, sto
     <header className="navbar">
       <div className="navbar-inner">
         <div className="brand">
-          <Logo />
+          <Logo size={42} />
           <span>binbo</span>
         </div>
         <nav className="nav" aria-label="Sections">
@@ -47,7 +48,9 @@ export function Header({ theme, onToggleTheme, section, onSection, accounts, sto
           ))}
         </nav>
         <div className="navbar-end">
-          {accounts.length > 0 && <TotalSpace accounts={accounts} storage={storage} />}
+          {accounts.length > 0 && (
+            <TotalSpace accounts={accounts} storage={storage} onOpen={() => onSection("drives")} />
+          )}
           <button
             className="theme-toggle"
             onClick={onToggleTheme}
@@ -77,31 +80,45 @@ function SyncBadge({ pairs }: { pairs: Pair[] }) {
   return pairs.some((pair) => pair.progress) ? <span className="nav-busy" title="Syncing" /> : null;
 }
 
-/** Free space across every drive, with what each one has used in its own color. */
-function TotalSpace({ accounts, storage }: { accounts: Account[]; storage: StorageMap }) {
+interface TotalSpaceProps {
+  accounts: Account[];
+  storage: StorageMap;
+  onOpen: () => void;
+}
+
+/** Free space across every drive, beside one file per drive filled as far as the drive is. */
+function TotalSpace({ accounts, storage, onOpen }: TotalSpaceProps) {
   const known = accounts.flatMap((account) => {
     const state = storage[account.id];
-    return typeof state === "object" && state.total && state.free !== null
-      ? [{ account, total: state.total, free: state.free }]
-      : [];
+    return typeof state === "object" && state.total && state.free !== null ? [state.free] : [];
   });
-  const capacity = known.reduce((sum, drive) => sum + drive.total, 0);
-  const free = known.reduce((sum, drive) => sum + drive.free, 0);
+  const free = known.reduce((sum, bytes) => sum + bytes, 0);
 
   return (
-    <div className="total">
-      <span>
+    <button className="total" onClick={onOpen}>
+      <span className="total-text">
         {known.length > 0 && <strong>{formatSize(free)} free</strong>}
-        <span> {known.length > 0 ? "in " : ""}{plural(accounts.length, "drive")}</span>
+        <span>
+          {known.length > 0 ? "in " : ""}
+          {plural(accounts.length, "drive")}
+        </span>
       </span>
-      <span className="total-bar" aria-hidden="true">
-        {known.map(({ account, total, free }) => (
-          <span
-            key={account.id}
-            style={{ width: `${((total - free) / capacity) * 100}%`, background: `var(--drive-${account.colorSlot}-icon)` }}
-          />
-        ))}
+      <span className="total-files">
+        {accounts.map((account) => {
+          const used = usedPercent(storage[account.id]);
+          return (
+            <span
+              key={account.id}
+              className="total-file"
+              style={driveStyle(account.colorSlot)}
+              title={`${account.displayName}: ${freeText(storage[account.id])}`}
+            >
+              {/* A nearly empty drive still shows a sliver of its color. */}
+              <span style={{ height: `${used}%`, minHeight: used > 0 ? 3 : 0 }} />
+            </span>
+          );
+        })}
       </span>
-    </div>
+    </button>
   );
 }

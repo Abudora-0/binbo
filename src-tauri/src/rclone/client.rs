@@ -40,6 +40,30 @@ pub struct Part {
     pub total: Option<u64>,
 }
 
+/// Takes at most `limit` bytes from a reply that carries a file's contents.
+pub async fn read_part(mut response: reqwest::Response, limit: u64) -> Result<Part> {
+    // A ranged reply names the whole size after a slash.
+    let total = match response.headers().get(CONTENT_RANGE) {
+        Some(range) => range
+            .to_str()
+            .ok()
+            .and_then(|value| value.rsplit_once('/')?.1.parse().ok()),
+        None => response.content_length(),
+    };
+
+    // The rest of a long file is left unread, which ends the request.
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let mut bytes = Vec::new();
+    while bytes.len() < limit {
+        let Some(chunk) = response.chunk().await? else {
+            break;
+        };
+        bytes.extend_from_slice(&chunk);
+    }
+    bytes.truncate(limit);
+    Ok(Part { bytes, total })
+}
+
 #[derive(Debug, Deserialize)]
 pub struct JobStatus {
     pub finished: bool,
@@ -103,7 +127,7 @@ impl Client {
             request = request.header(RANGE, format!("bytes={start}-"));
         }
 
-        let mut response = request.send().await?;
+        let response = request.send().await?;
         let status = response.status();
         if !status.is_success() {
             let message = response
@@ -114,26 +138,7 @@ impl Client {
                 .unwrap_or_else(|| format!("reading the file failed with {status}"));
             return Err(Error::Rclone(message));
         }
-        let total = if start > 0 {
-            response
-                .headers()
-                .get(CONTENT_RANGE)
-                .and_then(|value| value.to_str().ok()?.rsplit_once('/')?.1.parse().ok())
-        } else {
-            response.content_length()
-        };
-
-        // The rest of a long file is left unread, which ends the request.
-        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-        let mut bytes = Vec::new();
-        while bytes.len() < limit {
-            let Some(chunk) = response.chunk().await? else {
-                break;
-            };
-            bytes.extend_from_slice(&chunk);
-        }
-        bytes.truncate(limit);
-        Ok(Part { bytes, total })
+        read_part(response, limit).await
     }
 
     pub async fn version(&self) -> Result<String> {
@@ -171,16 +176,6 @@ impl Client {
         self.call::<Value>("job/stop", json!({ "jobid": job }))
             .await?;
         Ok(())
-    }
-
-    /// Answers rclone's sign-in listener as Google does after a refusal, which closes it.
-    pub async fn refuse_sign_in(&self, link: &str) -> Result<()> {
-        let refusal = link.replacen("/auth?", "/?error=access_denied&", 1);
-        match self.http.get(refusal).send().await {
-            Err(error) if error.is_connect() => Err(error.into()),
-            // The listener may close before it has finished replying.
-            _ => Ok(()),
-        }
     }
 
     /// Caps uploads for the whole engine, in MB per second. 0 lifts the cap.

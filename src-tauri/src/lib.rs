@@ -13,6 +13,7 @@ mod preview;
 mod problem;
 mod random;
 pub mod rclone;
+pub mod sign_in;
 pub mod sync;
 mod tray;
 
@@ -150,12 +151,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         config: config_path,
         password: Box::new(move || config::stored_password(&password_path)),
     });
+    let sign_in_page = data.join("sign-in.html");
 
     async_runtime::spawn(supervisor);
     let sync = Service::new(db.clone(), engine.clone(), data)?;
     let shortcut = desktop::register_shortcut(app.handle());
     let mounts = Mounts::new(db.clone(), engine.clone());
-    app.manage(App::new(db, engine, sync, mounts, shortcut));
+    app.manage(App::new(db, engine, sync, mounts, shortcut, sign_in_page));
 
     let arguments: Vec<String> = std::env::args().collect();
     desktop::start(app.handle(), started_in_background(&arguments))?;

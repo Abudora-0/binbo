@@ -22,6 +22,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - Single instance only: a second launch focuses the existing window.
 - If rclone crashes, restart it and surface an error.
 - The user supplies their OWN Google OAuth client ID and secret (Settings), never rclone's shared default.
+- Sign-in runs as a one-off `rclone authorize`, with the client in its environment, and the token it prints is saved through the rc API. Google refuses embedded webviews, so the link opens in the user's own browser: as a small window over Binbo when the default browser can open one (Chrome, Edge, Brave, Vivaldi), otherwise as a normal tab. Closing that window cancels the sign-in. The page shown at the end is Binbo's own (`sign_in_page.html`).
 - Accounts are generic (`provider` field, "gdrive" for now) so other rclone backends can be added later.
 
 ## 5. Data model (SQLite)
@@ -46,7 +47,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 ### Typography
 - Headings and big numbers: **Young Serif** (400)
 - Interface text: **Schibsted Grotesk** (400, 500, 600, 700)
-- Wordmark: "binbo" lowercase, Schibsted Grotesk 700, letter-spacing -0.04em
+- Wordmark: "binbo" lowercase, Young Serif 400 in the app header, Schibsted Grotesk 700 with letter-spacing -0.04em elsewhere
 - Paths and the confirmation phrase: system monospace (ui-monospace, Consolas)
 - Labels/eyebrows: 11px, weight 600, uppercase, letter-spacing 0.14em, muted color
 - Use `font-variant-numeric: tabular-nums` for sizes and counts
@@ -150,7 +151,7 @@ Generate `.ico`/`.png` sizes with `tauri icon` from the SVG. At 16-20px the text
 
 ## 9. Screens
 
-All screens: a dark navigation bar that stays at the top, with the mark + "binbo" wordmark, the sections (Sync pairs carries a count of pairs to look at), total free space and a theme toggle. Then drive tabs where relevant, panels with the tab-continuity radius, and Young Serif titles with a 56x5px accent bar in the drive color.
+All screens: a dark navigation bar that stays at the top, with the mark + "binbo" wordmark, the sections as folder tabs (the open one joins a strip of page under the bar; Sync pairs carries a count of pairs to look at), total free space beside one file per drive filled as far as the drive is (it opens Drives) and a theme toggle. The window never bounces past the ends of a scroll. Then drive tabs where relevant, panels with the tab-continuity radius, and Young Serif titles with a 56x5px accent bar in the drive color.
 
 ### 9.1 File browser (main screen)
 - Drive tabs across the top (see Folder tabs). Switching tabs switches the drive.
@@ -159,7 +160,7 @@ All screens: a dark navigation bar that stays at the top, with the mark + "binbo
 - Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
 - Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not in a synced pair" or "Google-native · skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to Drive trash (yellow-toned).
 - Google-native files: no Download, an "Open in browser" button instead.
-- Preview: double-click, Enter or the Preview button shows images, PDFs, video, audio and text in a dialog, with arrows to the next file. Bytes come through a `preview` URL scheme handled by the backend, which reads from rclone's own file server (`--rc-serve`), so the RC port and password never reach the webview. HTML and SVG are never served. Images up to 40 MB, PDFs up to 60 MB; video and audio stream.
+- Preview: double-click, Enter or the Preview button shows images, PDFs, video, audio and text in a dialog, with arrows to the next file. Bytes come through a `preview` URL scheme handled by the backend, which reads from rclone's own file server (`--rc-serve`), so the RC port and password never reach the webview. HTML and SVG are never served. Images up to 40 MB, PDFs up to 60 MB; video and audio stream. A file that shares its name with another in the folder cannot be asked for by path, so its bytes come from the Drive API by file ID.
 - No scrollbars are drawn anywhere.
 - Footer note under the list: item count and a hint that Google-native files open in the browser.
 - v1: actions apply to one highlighted file. Multi-select with bulk actions comes later. Moving between accounts is v1.x.

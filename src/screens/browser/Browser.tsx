@@ -164,8 +164,9 @@ export function Browser(props: Props) {
 
   const turnTo = (page: number) => {
     setFocused(null);
-    // Under the navigation bar counts as out of sight.
-    if (list.current!.getBoundingClientRect().top < 80) list.current!.scrollIntoView();
+    // Under the navigation bar counts as out of sight, which the scroll margin covers.
+    const rows = list.current!;
+    if (rows.getBoundingClientRect().top < parseFloat(getComputedStyle(rows).scrollMarginTop)) rows.scrollIntoView();
     paging.goTo(page);
   };
 

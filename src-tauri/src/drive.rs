@@ -18,7 +18,7 @@ pub use crate::rclone::client::Part;
 
 const MAX_NAME_LENGTH: usize = 255;
 /// How much of a text file a preview shows.
-const TEXT_PREVIEW: u64 = 256 * 1024;
+pub const TEXT_PREVIEW: u64 = 256 * 1024;
 
 /// The rclone filesystems used to reach one drive.
 #[derive(Clone)]
@@ -141,8 +141,8 @@ pub struct TextPreview {
     pub truncated: bool,
 }
 
-pub async fn preview_text(client: &Client, root: &Root, path: &str) -> Result<TextPreview> {
-    let part = read(client, root, path, 0, TEXT_PREVIEW).await?;
+/// The start of a file, read as text.
+pub fn as_text(part: Part) -> Result<TextPreview> {
     if part.bytes.contains(&0) {
         return Err(Error::Invalid(
             "This file does not hold plain text. Download it to open it.".into(),

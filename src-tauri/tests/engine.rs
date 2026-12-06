@@ -2,12 +2,16 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
-use binbo_lib::rclone::engine::Status;
+use binbo_lib::{
+    error::Error,
+    rclone::engine::{Engine, Status},
+    sign_in::{authorize, Popup, View},
+};
 use common::{ready, sidecar, wait_for};
 use serde_json::json;
-use tokio::time::sleep;
+use tokio::{sync::Notify, time::timeout};
 
 #[tokio::test]
 async fn serves_requests_with_an_encrypted_config() {
@@ -66,49 +70,91 @@ async fn limits_uploads_only() {
     engine.shutdown().await;
 }
 
+/// Both halves wait on the same fixed port, so they share one test.
 #[tokio::test]
-async fn a_sign_in_that_is_given_up_does_not_block_the_next() {
+async fn a_sign_in_that_is_refused_or_given_up_leaves_the_next_free() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = common::start(sidecar(), folder.path().join("rclone.conf"));
+    wait_for(&engine, ready).await;
+    let page = folder.path().join("sign-in.html");
+    let cancel = Notify::new();
+
+    let refuse = |link: &str| -> Option<Box<dyn Popup>> {
+        let answer = link.replacen("/auth?", "/?error=access_denied&", 1);
+        tokio::spawn(async move { reqwest::get(answer).await });
+        None
+    };
+    let error = sign_in(&engine, &page, &refuse, &cancel).await;
+    assert!(
+        matches!(&error, Error::Rclone(reason) if reason.contains("access_denied")),
+        "{error}"
+    );
+
+    let give_up = |_: &str| -> Option<Box<dyn Popup>> {
+        cancel.notify_one();
+        None
+    };
+    for _ in 0..2 {
+        let error = sign_in(&engine, &page, &give_up, &cancel).await;
+        assert!(matches!(error, Error::Cancelled), "{error}");
+    }
+    engine.shutdown().await;
+}
+
+/// A sign-in that returns must have failed, as nobody here can finish one.
+async fn sign_in(
+    engine: &Engine,
+    page: &Path,
+    show: &(dyn Fn(&str) -> Option<Box<dyn Popup>> + Send + Sync),
+    cancel: &Notify,
+) -> Error {
+    let view = View { page, show, cancel };
+    let attempt = authorize(engine, "test.apps.googleusercontent.com", "test", &view);
+    timeout(Duration::from_secs(20), attempt)
+        .await
+        .expect("the sign-in is still waiting")
+        .expect_err("nobody signed in")
+}
+
+#[tokio::test]
+async fn saves_a_token_without_starting_a_sign_in() {
     let folder = tempfile::tempdir().unwrap();
     let engine = common::start(sidecar(), folder.path().join("rclone.conf"));
     wait_for(&engine, ready).await;
     let client = engine.client().unwrap();
 
-    for remote in ["first", "second"] {
-        engine.clear_sign_in_link();
+    for (method, access) in [("config/create", "first"), ("config/update", "second")] {
+        let token = json!({
+            "access_token": access,
+            "token_type": "Bearer",
+            "refresh_token": "refresh",
+            "expiry": "2099-01-01T00:00:00Z",
+        });
         let params = json!({
-            "name": remote,
+            "name": "drive",
             "type": "drive",
             "parameters": {
                 "client_id": "test.apps.googleusercontent.com",
                 "client_secret": "test",
                 "scope": "drive",
-                "config_auth_no_browser": "true",
+                "token": token.to_string(),
+                "config_refresh_token": "false",
             },
         });
-        let job = client.start_job("config/create", params).await.unwrap();
-        let link = until(|| engine.sign_in_link()).await;
-        client.refuse_sign_in(&link).await.unwrap();
-        for _ in 0..50 {
-            if client.job_status(job).await.unwrap().finished {
-                break;
-            }
-            sleep(Duration::from_millis(100)).await;
-        }
-        let status = client.job_status(job).await.unwrap();
-        assert!(status.finished, "the sign-in is still waiting");
-        assert!(status.error.contains("access_denied"), "{}", status.error);
+        timeout(
+            Duration::from_secs(20),
+            client.call::<serde_json::Value>(method, params),
+        )
+        .await
+        .expect("rclone is waiting for a sign-in")
+        .unwrap();
+        let saved: serde_json::Value = client
+            .call("config/get", json!({ "name": "drive" }))
+            .await
+            .unwrap();
+        assert!(saved["token"].as_str().unwrap().contains(access), "{saved}");
     }
     engine.shutdown().await;
-}
-
-async fn until<T>(mut found: impl FnMut() -> Option<T>) -> T {
-    for _ in 0..100 {
-        if let Some(value) = found() {
-            return value;
-        }
-        sleep(Duration::from_millis(100)).await;
-    }
-    panic!("timed out");
 }
 
 #[tokio::test]

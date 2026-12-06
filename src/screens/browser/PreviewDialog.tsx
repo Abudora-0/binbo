@@ -64,7 +64,7 @@ export function PreviewDialog({ account, folder, rows, current, onShow, onDownlo
   }
 
   const type = previewType(entry)!;
-  // Drive allows two files with one name, and a preview is asked for by name.
+  // Drive allows two files with one name, so those are asked for by their id.
   const shared = rows.filter((row) => row.entry.name === entry.name).length > 1;
   const tooBig = entry.size > (SIZE_LIMITS[type] ?? Infinity);
 
@@ -103,12 +103,17 @@ export function PreviewDialog({ account, folder, rows, current, onShow, onDownlo
       </header>
 
       <div className={`preview-stage is-${type}`}>
-        {shared ? (
-          <p className="preview-message">Two files here are called {entry.name}. Rename one to preview it.</p>
-        ) : tooBig ? (
+        {tooBig ? (
           <p className="preview-message">This file is too large to preview. Download it to open it.</p>
         ) : (
-          <Content key={current} accountId={account.id} path={joinPath(folder, entry.name)} name={entry.name} type={type} />
+          <Content
+            key={current}
+            accountId={account.id}
+            path={joinPath(folder, entry.name)}
+            file={shared ? entry.id : null}
+            name={entry.name}
+            type={type}
+          />
         )}
       </div>
 
@@ -132,15 +137,17 @@ export function PreviewDialog({ account, folder, rows, current, onShow, onDownlo
 interface ContentProps {
   accountId: number;
   path: string;
+  /** The Drive id, when the path alone could mean more than one file. */
+  file: string | null;
   name: string;
   type: PreviewType;
 }
 
-function Content({ accountId, path, name, type }: ContentProps) {
+function Content({ accountId, path, file, name, type }: ContentProps) {
   const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
-  if (type === "text") return <TextContent accountId={accountId} path={path} />;
+  if (type === "text") return <TextContent accountId={accountId} path={path} file={file} />;
 
-  const url = previewUrl(accountId, path);
+  const url = previewUrl(accountId, path, file);
   const shown = () => setState("shown");
   const failed = () => setState("failed");
   if (state === "failed") {
@@ -164,13 +171,13 @@ function Content({ accountId, path, name, type }: ContentProps) {
   );
 }
 
-function TextContent({ accountId, path }: { accountId: number; path: string }) {
+function TextContent({ accountId, path, file }: Pick<ContentProps, "accountId" | "path" | "file">) {
   const [result, setResult] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    previewText(accountId, path).then(setResult, (reason) => setError(String(reason)));
-  }, [accountId, path]);
+    previewText(accountId, path, file).then(setResult, (reason) => setError(String(reason)));
+  }, [accountId, path, file]);
 
   if (error) return <p className="preview-message" role="alert">{error}</p>;
   if (!result) return <p className="preview-message" role="status">Loading…</p>;

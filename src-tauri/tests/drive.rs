@@ -152,9 +152,10 @@ async fn reads_a_file_for_preview() {
     assert_eq!(middle.bytes, b"456");
     assert_eq!(middle.total, Some(10));
 
-    let empty = drive::preview_text(&client, &root, "empty.txt")
+    let part = drive::read(&client, &root, "empty.txt", 0, drive::TEXT_PREVIEW)
         .await
         .unwrap();
+    let empty = drive::as_text(part).unwrap();
     assert!(empty.text.is_empty() && !empty.truncated);
     assert!(drive::read(&client, &root, "gone.txt", 0, 100)
         .await

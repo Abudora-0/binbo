@@ -2,7 +2,7 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use serde::Serialize;
@@ -14,7 +14,7 @@ use crate::{
     accounts,
     db::{Account, Db},
     desktop, diagnostics,
-    drive::{self, Item, Progress, Root, Storage, TextPreview, Transfer},
+    drive::{self, Item, Part, Progress, Root, Storage, TextPreview, Transfer},
     error::{Error, Result},
     google,
     mounts::{self, Mounts},
@@ -24,6 +24,7 @@ use crate::{
         client::{Client, Entry},
         engine::{Engine, Status},
     },
+    sign_in::{Popup, View},
     sync::{Job, Pair, PairView, PlanView, Service, Settings},
     tray,
 };
@@ -36,10 +37,21 @@ pub struct App {
     /// Whether the global shortcut could be claimed.
     shortcut: bool,
     sign_in: Mutex<Option<Arc<Notify>>>,
+    /// The address rclone waits on during a sign-in.
+    sign_in_link: Mutex<Option<String>>,
+    /// Where the page a sign-in ends on is kept for rclone.
+    sign_in_page: PathBuf,
 }
 
 impl App {
-    pub fn new(db: Arc<Db>, engine: Engine, sync: Service, mounts: Mounts, shortcut: bool) -> Self {
+    pub fn new(
+        db: Arc<Db>,
+        engine: Engine,
+        sync: Service,
+        mounts: Mounts,
+        shortcut: bool,
+        sign_in_page: PathBuf,
+    ) -> Self {
         Self {
             db,
             engine,
@@ -47,11 +59,19 @@ impl App {
             mounts,
             shortcut,
             sign_in: Mutex::new(None),
+            sign_in_link: Mutex::new(None),
+            sign_in_page,
         }
     }
 
-    fn pending_sign_in(&self) -> std::sync::MutexGuard<'_, Option<Arc<Notify>>> {
+    fn pending_sign_in(&self) -> MutexGuard<'_, Option<Arc<Notify>>> {
         self.sign_in.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn waiting_link(&self) -> MutexGuard<'_, Option<String>> {
+        self.sign_in_link
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Only one sign-in at a time: rclone listens on a fixed port for it.
@@ -65,11 +85,37 @@ impl App {
         Ok(SignIn { app: self, cancel })
     }
 
+    fn show_sign_in(&self, handle: &AppHandle, link: &str) -> Option<Box<dyn Popup>> {
+        *self.waiting_link() = Some(link.to_owned());
+        desktop::show_sign_in(handle, link)
+    }
+
     /// The engine connection and rclone filesystems for one account.
     pub fn drive(&self, account_id: i64) -> Result<(Client, Root)> {
         let account = accounts::find(&self.db, account_id)?;
         let root = Root::google(&account.rclone_remote_name);
         Ok((self.engine.client()?, root))
+    }
+
+    /// Part of one file, picked by its path, or by its Drive id when the name is shared.
+    pub async fn read(
+        &self,
+        account_id: i64,
+        path: &str,
+        file: Option<&str>,
+        start: u64,
+        limit: u64,
+    ) -> Result<Part> {
+        match file {
+            Some(file) => {
+                let client = self.engine.client()?;
+                accounts::read_file(&self.db, &client, account_id, file, start, limit).await
+            }
+            None => {
+                let (client, root) = self.drive(account_id)?;
+                drive::read(&client, &root, path, start, limit).await
+            }
+        }
     }
 }
 
@@ -81,7 +127,7 @@ struct SignIn<'a> {
 impl Drop for SignIn<'_> {
     fn drop(&mut self) {
         *self.app.pending_sign_in() = None;
-        self.app.engine.clear_sign_in_link();
+        *self.app.waiting_link() = None;
     }
 }
 
@@ -116,31 +162,41 @@ pub fn list_accounts(app: State<'_, App>) -> Result<Vec<Account>> {
 }
 
 #[tauri::command]
-pub async fn connect_account(app: State<'_, App>, display_name: String) -> Result<Account> {
+pub async fn connect_account(
+    handle: AppHandle,
+    app: State<'_, App>,
+    display_name: String,
+) -> Result<Account> {
     let credentials = google::credentials(&app.db)?;
     let sign_in = app.begin_sign_in()?;
-    accounts::connect(
-        &app.db,
-        &app.engine,
-        credentials,
-        &display_name,
-        &sign_in.cancel,
-    )
-    .await
+    let show = |link: &str| app.show_sign_in(&handle, link);
+    let view = View {
+        page: &app.sign_in_page,
+        show: &show,
+        cancel: &sign_in.cancel,
+    };
+    let account =
+        accounts::connect(&app.db, &app.engine, credentials, &display_name, &view).await?;
+    desktop::show_main(&handle);
+    Ok(account)
 }
 
 #[tauri::command]
-pub async fn reconnect_account(app: State<'_, App>, account_id: i64) -> Result<()> {
+pub async fn reconnect_account(
+    handle: AppHandle,
+    app: State<'_, App>,
+    account_id: i64,
+) -> Result<()> {
     let credentials = google::credentials(&app.db)?;
     let sign_in = app.begin_sign_in()?;
-    accounts::reconnect(
-        &app.db,
-        &app.engine,
-        credentials,
-        account_id,
-        &sign_in.cancel,
-    )
-    .await?;
+    let show = |link: &str| app.show_sign_in(&handle, link);
+    let view = View {
+        page: &app.sign_in_page,
+        show: &show,
+        cancel: &sign_in.cancel,
+    };
+    accounts::reconnect(&app.db, &app.engine, credentials, account_id, &view).await?;
+    desktop::show_main(&handle);
     // Nothing says this is the same Google account, so its pairs are looked over again.
     app.sync.require_review(account_id)?;
     app.db.set_account_email(account_id, None)?;
@@ -169,7 +225,7 @@ pub fn cancel_sign_in(app: State<'_, App>) {
 
 #[tauri::command]
 pub fn sign_in_link(app: State<'_, App>) -> Option<String> {
-    app.engine.sign_in_link()
+    app.waiting_link().clone()
 }
 
 #[tauri::command]
@@ -209,9 +265,12 @@ pub async fn preview_text(
     app: State<'_, App>,
     account_id: i64,
     path: String,
+    file: Option<String>,
 ) -> Result<TextPreview> {
-    let (client, root) = app.drive(account_id)?;
-    drive::preview_text(&client, &root, &path).await
+    let part = app
+        .read(account_id, &path, file.as_deref(), 0, drive::TEXT_PREVIEW)
+        .await?;
+    drive::as_text(part)
 }
 
 #[tauri::command]

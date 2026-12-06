@@ -3,16 +3,21 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::{Component, Path, PathBuf, Prefix},
     ptr,
-    sync::OnceLock,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, OnceLock,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 use keyring::Entry;
 use tokio::process::{Child, Command};
 use windows_sys::{
-    core::PCWSTR,
+    core::{BOOL, PCWSTR},
     w,
     Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE},
+        Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, LPARAM},
         Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives},
         System::{
             JobObjects::{
@@ -24,19 +29,30 @@ use windows_sys::{
                 RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER,
                 HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ,
             },
+            Threading::{
+                OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+            },
         },
         UI::{
             Shell::{
-                SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-                FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+                AssocQueryStringW, SHFileOperationW, ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE,
+                FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+                FO_DELETE, SHFILEOPSTRUCTW,
             },
-            WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
+            WindowsAndMessaging::{
+                EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId,
+                IsWindowVisible, MessageBoxW, PostMessageW, SetForegroundWindow, SetWindowPos,
+                ShowWindow, HWND_TOP, MB_ICONERROR, MB_OK, SWP_SHOWWINDOW, SW_RESTORE, WM_CLOSE,
+            },
         },
     },
 };
 
-use super::{Platform, BACKGROUND_ARGUMENT};
-use crate::error::{Error, Result};
+use super::{Area, Platform, BACKGROUND_ARGUMENT};
+use crate::{
+    error::{Error, Result},
+    sign_in::{self, Popup},
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREDENTIAL_SERVICE: &str = "app.binbo.desktop";
@@ -45,6 +61,13 @@ const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Binbo");
 const WINFSP_KEY: PCWSTR = w!("SOFTWARE\\WOW6432Node\\WinFsp");
 const WINFSP_VALUE: PCWSTR = w!("InstallDir");
+/// Browsers built on Chromium, which can show one page in a bare window.
+const APP_WINDOW_BROWSERS: [&str; 4] = ["brave.exe", "chrome.exe", "msedge.exe", "vivaldi.exe"];
+const CHROMIUM_CLASS: &str = "Chrome_WidgetWin_1";
+/// In logical pixels.
+const POPUP_SIZE: (i32, i32) = (500, 720);
+const POPUP_SEARCH: Duration = Duration::from_secs(10);
+const POPUP_POLL: Duration = Duration::from_millis(100);
 
 pub struct Windows;
 
@@ -238,6 +261,32 @@ impl Platform for Windows {
         drive_letter(path).is_some_and(|found| found.eq_ignore_ascii_case(&letter))
     }
 
+    fn open_popup(&self, url: &str, over: Area) -> Option<Box<dyn Popup>> {
+        let browser = default_browser()?;
+        let name = browser.file_name()?.to_str()?.to_owned();
+        if !APP_WINDOW_BROWSERS
+            .iter()
+            .any(|known| name.eq_ignore_ascii_case(known))
+        {
+            return None;
+        }
+        let before = windows_of(&name);
+        let (width, height) = POPUP_SIZE;
+        std::process::Command::new(&browser)
+            .arg(format!("--app={url}"))
+            // Only heeded when this starts the browser. A running one is resized below.
+            .arg(format!("--window-size={width},{height}"))
+            .spawn()
+            .map_err(|error| log::warn!("could not open a sign-in window: {error}"))
+            .ok()?;
+        let popup = BrowserWindow {
+            browser: name,
+            handle: Arc::default(),
+        };
+        popup.find(before, over);
+        Some(Box::new(popup))
+    }
+
     fn show_error(&self, message: &str) {
         let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
         let (message, title) = (wide(message), wide("Binbo"));
@@ -265,6 +314,168 @@ impl Platform for Windows {
             .set_password(value)
             .map_err(|error| Error::Secret(error.to_string()))
     }
+}
+
+/// A window opened by `open_popup`. Zero until it has been found on screen.
+struct BrowserWindow {
+    browser: String,
+    handle: Arc<AtomicUsize>,
+}
+
+impl BrowserWindow {
+    /// Looks for the window that was not there before, then sizes and places it.
+    fn find(&self, before: Vec<usize>, over: Area) {
+        let (browser, handle) = (self.browser.clone(), self.handle.clone());
+        thread::spawn(move || {
+            let started = Instant::now();
+            while started.elapsed() < POPUP_SEARCH {
+                thread::sleep(POPUP_POLL);
+                let new = windows_of(&browser).into_iter().find(|window| {
+                    let title = title_of(*window);
+                    !before.contains(window) && !title.is_empty() && !is_ordinary_window(&title)
+                });
+                if let Some(window) = new {
+                    place(window, &over);
+                    handle.store(window, Ordering::Release);
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The window, if it has been found and is still the browser's.
+    fn open(&self) -> Option<Option<usize>> {
+        match self.handle.load(Ordering::Acquire) {
+            0 => None,
+            window => Some(is_browser_window(window, &self.browser).then_some(window)),
+        }
+    }
+}
+
+impl Popup for BrowserWindow {
+    fn window(&self) -> sign_in::Window {
+        match self.open() {
+            None => sign_in::Window::Unseen,
+            Some(None) => sign_in::Window::Closed,
+            Some(Some(window)) => sign_in::Window::Showing(title_of(window)),
+        }
+    }
+
+    fn close(&self) {
+        if let Some(Some(window)) = self.open() {
+            // SAFETY: a handle that has gone stale only makes this fail.
+            unsafe { PostMessageW(window as HWND, WM_CLOSE, 0, 0) };
+        }
+    }
+}
+
+/// The program that opens web addresses for this user.
+fn default_browser() -> Option<PathBuf> {
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the names are null-terminated and `length` is the size of `path`.
+    let status = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_EXECUTABLE,
+            w!("https"),
+            w!("open"),
+            path.as_mut_ptr(),
+            &mut length,
+        )
+    };
+    (status >= 0).then(|| PathBuf::from(from_wide(&path)))
+}
+
+/// The visible windows of a browser built on Chromium.
+fn windows_of(browser: &str) -> Vec<usize> {
+    unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> BOOL {
+        // SAFETY: `list` is the vector given to EnumWindows, alive for the whole call.
+        let list = unsafe { &mut *(list as *mut Vec<usize>) };
+        list.push(window as usize);
+        1
+    }
+    let mut windows: Vec<usize> = Vec::new();
+    // SAFETY: `collect` only uses the pointer while this call lasts.
+    unsafe { EnumWindows(Some(collect), ptr::from_mut(&mut windows) as LPARAM) };
+    windows.retain(|window| is_browser_window(*window, browser));
+    windows
+}
+
+fn is_browser_window(window: usize, browser: &str) -> bool {
+    let window = window as HWND;
+    let mut class = [0u16; 64];
+    // SAFETY: the buffer's length is passed with it, and a stale handle only fails.
+    let visible = unsafe {
+        GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
+        IsWindowVisible(window) != 0
+    };
+    visible
+        && from_wide(&class) == CHROMIUM_CLASS
+        && program_of(window).is_some_and(|program| {
+            program
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(browser))
+        })
+}
+
+/// The executable that owns a window.
+fn program_of(window: HWND) -> Option<PathBuf> {
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the process handle is closed before returning, and `length` is the
+    // size of `path`.
+    let found = unsafe {
+        let mut process_id = 0;
+        GetWindowThreadProcessId(window, &mut process_id);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
+        if process.is_null() {
+            return None;
+        }
+        let found = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length);
+        CloseHandle(process);
+        found
+    };
+    (found != 0).then(|| PathBuf::from(from_wide(&path)))
+}
+
+fn title_of(window: usize) -> String {
+    let mut title = [0u16; 256];
+    // SAFETY: the buffer's length is passed with it.
+    unsafe { GetWindowTextW(window as HWND, title.as_mut_ptr(), title.len() as i32) };
+    from_wide(&title)
+}
+
+/// Whether a title is that of a normal browser window, which names the browser last.
+fn is_ordinary_window(title: &str) -> bool {
+    title.rsplit_once(" - ").is_some_and(|(_, last)| {
+        ["Brave", "Chrome", "Edge", "Vivaldi"]
+            .iter()
+            .any(|browser| last.ends_with(browser))
+    })
+}
+
+fn place(window: usize, over: &Area) {
+    let window = window as HWND;
+    let width = (f64::from(POPUP_SIZE.0) * over.scale).round() as i32;
+    let height = (f64::from(POPUP_SIZE.1) * over.scale).round() as i32;
+    let x = over.x + (over.width - width) / 2;
+    let y = over.y + ((over.height - height) / 2).max(0);
+    // SAFETY: a handle that has gone stale only makes these fail.
+    unsafe {
+        ShowWindow(window, SW_RESTORE);
+        SetWindowPos(window, HWND_TOP, x, y, width, height, SWP_SHOWWINDOW);
+        SetForegroundWindow(window);
+    }
+}
+
+/// Reads a null-terminated wide string out of a buffer.
+fn from_wide(buffer: &[u16]) -> String {
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..end])
 }
 
 fn drive_letter(path: &Path) -> Option<char> {
@@ -304,7 +515,7 @@ fn job() -> Result<usize> {
             return Err(io::Error::last_os_error().into());
         }
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = mem::zeroed();
-        // Breakaway keeps a browser opened by rclone during sign-in out of the job.
+        // Breakaway keeps anything rclone starts for the user out of the job.
         limits.BasicLimitInformation.LimitFlags =
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
         let configured = SetInformationJobObject(
@@ -341,6 +552,17 @@ mod tests {
         assert!(!free.contains(&system.chars().next().unwrap()));
         assert!(Windows.is_on_drive(Path::new(r"g:\a"), 'G'));
         assert!(!Windows.is_on_drive(Path::new(r"\\server\share"), 'G'));
+    }
+
+    #[test]
+    fn tells_a_popup_from_a_normal_browser_window() {
+        assert!(is_ordinary_window("New Tab - Brave"));
+        assert!(is_ordinary_window("Mail - Google Chrome"));
+        assert!(is_ordinary_window(
+            "Docs - Personal - Microsoft\u{200b} Edge"
+        ));
+        assert!(!is_ordinary_window("Sign in - Google Accounts"));
+        assert!(!is_ordinary_window("Binbo is connected"));
     }
 
     #[test]

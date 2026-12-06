@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use reqwest::{header::RANGE, StatusCode, Url};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -10,6 +11,7 @@ use crate::{
     db::Db,
     error::{Error, Result},
     platform,
+    rclone::client::{read_part, Part},
 };
 
 const ID_SETTING: &str = "client_id";
@@ -18,6 +20,8 @@ const SECRET_KEY: &str = "google-client-secret";
 const ID_SUFFIX: &str = ".apps.googleusercontent.com";
 const ABOUT_URL: &str = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
 const ABOUT_TIMEOUT: Duration = Duration::from_secs(30);
+const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
+const FILE_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct Credentials {
     pub id: String,
@@ -86,6 +90,52 @@ pub async fn account_email(access_token: &str) -> Result<String> {
         .ok_or_else(|| Error::Invalid("Google did not name the account.".into()))
 }
 
+/// Part of one file picked by its Drive id. `None` when the token is no longer accepted.
+pub async fn read_file(
+    access_token: &str,
+    file: &str,
+    start: u64,
+    limit: u64,
+) -> Result<Option<Part>> {
+    let failed =
+        |error: reqwest::Error| Error::Invalid(format!("Google did not send the file: {error}"));
+    let response = reqwest::Client::builder()
+        .timeout(FILE_TIMEOUT)
+        .build()
+        .map_err(failed)?
+        .get(file_url(file)?)
+        .bearer_auth(access_token)
+        // A range even from the start, so the reply names the whole size.
+        .header(RANGE, format!("bytes={start}-"))
+        .send()
+        .await
+        .map_err(failed)?;
+    match response.status() {
+        StatusCode::UNAUTHORIZED => Ok(None),
+        // What an empty file answers to any range.
+        StatusCode::RANGE_NOT_SATISFIABLE if start == 0 => Ok(Some(Part {
+            bytes: Vec::new(),
+            total: Some(0),
+        })),
+        _ => read_part(response.error_for_status().map_err(failed)?, limit)
+            .await
+            .map(Some),
+    }
+}
+
+fn file_url(file: &str) -> Result<Url> {
+    // rclone writes a shortcut as two ids with a tab between, the file's first.
+    let id = file.split('\t').next().unwrap_or_default();
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+    let url = Url::parse(&format!(
+        "{FILES_URL}/{id}?alt=media&supportsAllDrives=true"
+    ));
+    match url {
+        Ok(url) if !id.is_empty() && id.bytes().all(plain) => Ok(url),
+        _ => Err(Error::Invalid("That is not a Drive file.".into())),
+    }
+}
+
 fn secret(db: &Db) -> Result<Option<String>> {
     match db.setting(SECRET_REFERENCE_SETTING)? {
         Some(reference) => platform::current().read_secret(&reference),
@@ -112,6 +162,15 @@ mod tests {
     fn accepts_a_google_client_id() {
         let id = validate_id("  123-abc.apps.googleusercontent.com ").unwrap();
         assert_eq!(id, "123-abc.apps.googleusercontent.com");
+    }
+
+    #[test]
+    fn asks_only_for_a_file_id() {
+        let url = file_url("1a-B_c\tshortcut").unwrap();
+        assert_eq!(url.path(), "/drive/v3/files/1a-B_c");
+        assert!(file_url("").is_err());
+        assert!(file_url("../about").is_err());
+        assert!(file_url("abc?fields=x").is_err());
     }
 
     #[test]

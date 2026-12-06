@@ -4,13 +4,22 @@ use std::path::{Path, PathBuf};
 
 use tokio::process::{Child, Command};
 
-use crate::error::Result;
+use crate::{error::Result, sign_in::Popup};
 
 #[cfg(windows)]
 mod windows;
 
 /// Given to the copy started at sign-in, which stays in the tray.
 pub const BACKGROUND_ARGUMENT: &str = "--background";
+
+/// A rectangle on screen in physical pixels, and how many of those make a logical one.
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub scale: f64,
+}
 
 pub trait Platform: Send + Sync {
     /// Adds or removes this program from what starts when the user signs in.
@@ -58,6 +67,10 @@ pub trait Platform: Send + Sync {
     fn mount_point(&self, letter: char) -> String;
 
     fn is_on_drive(&self, path: &Path, letter: char) -> bool;
+
+    /// Shows a web address in a small, bare window of the user's own browser,
+    /// centred on `over`. `None` if their browser has no such window.
+    fn open_popup(&self, url: &str, over: Area) -> Option<Box<dyn Popup>>;
 
     /// A message box, for a failure that leaves no window to show it in.
     fn show_error(&self, message: &str);
