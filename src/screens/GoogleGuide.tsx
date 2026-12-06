@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { openSetupPage, type SetupPage } from "../api/rclone";
 import { Icon } from "../components/Icon";
 
@@ -8,12 +8,19 @@ const SITE = "https://binbo-drive.vercel.app/";
 /** How to make the Google app Binbo signs in with, for someone who never has. */
 export function GoogleGuide({ open }: { open: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const visit = (page: SetupPage) => void openSetupPage(page).catch((reason) => setMessage(String(reason)));
   const copy = () =>
     void navigator.clipboard.writeText(SCOPE).then(
-      () => setMessage("Scope copied."),
+      () => setCopied(true),
       (reason) => setMessage(String(reason)),
     );
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   return (
     <details className="guide" open={open}>
@@ -38,7 +45,7 @@ export function GoogleGuide({ open }: { open: boolean }) {
           and save.
           <span className="guide-copy">
             <span className="path">{SCOPE}</span>
-            <button type="button" onClick={copy}>Copy</button>
+            <button type="button" onClick={copy} aria-live="polite">{copied ? "Copied" : "Copy"}</button>
           </span>
         </Step>
         <Step title="Publish the app" page="audience" visit={visit}>

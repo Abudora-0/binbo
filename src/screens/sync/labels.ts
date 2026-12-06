@@ -32,7 +32,8 @@ export const OUTCOMES: Record<Outcome, { label: string; tone: "good" | "warn" | 
 };
 
 export function lastRunText(pair: Pair): string {
-  const last = pair.lastRunAt ? `Last run: ${formatChanged(pair.lastRunAt)}` : "Nothing has synced yet";
+  // "Checked", not "run": a check that finds nothing moves this time but stays out of the history.
+  const last = pair.lastRunAt ? `Last checked: ${formatChanged(pair.lastRunAt)}` : "Nothing has synced yet";
   if (pair.schedule === "manual") return last;
   const checks = pair.reviewedAt ? SCHEDULE_LABELS[pair.schedule].toLowerCase() : "after your review";
   return `${last} · checks ${checks}`;
