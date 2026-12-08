@@ -43,6 +43,8 @@ export interface Item {
   parent: string;
   name: string;
   isDir: boolean;
+  /** The Drive id, sent when another item in the folder has the same name. */
+  id?: string;
 }
 
 /** Values are null for accounts without a storage limit. */
@@ -266,6 +268,8 @@ export interface Preferences {
   /** In MB per second, 0 for no limit. */
   uploadLimitMb: number;
   massDeleteLimitPct: number;
+  /** The first-run guide has been seen. */
+  welcomed: boolean;
 }
 
 export const getPreferences = () => invoke<Preferences>("preferences");
@@ -335,6 +339,17 @@ export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audienc
 
 /** Opens a page of the Google Cloud console in the browser. */
 export const openSetupPage = (page: SetupPage) => invoke<void>("open_setup_page", { page });
+
+export const openProjectPage = (page: "releases" | "support") =>
+  invoke<void>("open_project_page", { page });
+
+export interface Update {
+  current: string;
+  latest: string;
+  newer: boolean;
+}
+
+export const checkForUpdate = () => invoke<Update>("check_for_update");
 
 export const openLogFolder = () => invoke<void>("open_log_folder");
 

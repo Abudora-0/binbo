@@ -29,7 +29,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at, email (the Google address, filled in after sign-in)
 - FolderPair: id, account_id, local_path, remote_path, mode ("one_way_up" | "one_way_down" | "two_way"), skip_gdocs (bool, default true), schedule ("manual" | "hourly" | "daily", default manual), enabled, last_run_at, last_status
 - SyncJob: id, pair_id, started_at, finished_at, status, files_added, files_updated, files_trashed, bytes, error_summary
-- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct)
+- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct, welcomed)
 
 ## 6. Safety rules (hard requirements)
 1. One-way is the default. Two-way is opt-in per pair, tagged "Advanced", with a warning, and uses `--resilient`. Check that the bundled rclone version supports the conflict options (copy both and rename one as a conflict copy); if not, say so in the UI.
@@ -161,6 +161,7 @@ All screens: a dark navigation bar that stays at the top, with the mark + "binbo
 - Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not in a synced pair" or "Google-native · skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to Drive trash (yellow-toned).
 - Google-native files: no Download, an "Open in browser" button instead.
 - Preview: double-click, Enter or the Preview button shows images, PDFs, video, audio and text in a dialog, with arrows to the next file. Bytes come through a `preview` URL scheme handled by the backend, which reads from rclone's own file server (`--rc-serve`), so the RC port and password never reach the webview. HTML and SVG are never served. Images up to 40 MB, PDFs up to 60 MB; video and audio stream. A file that shares its name with another in the folder cannot be asked for by path, so its bytes come from the Drive API by file ID.
+- Shared names in every action: rclone addresses items by path, so for an item whose name is shared the browser sends its Drive ID. Rename, Move and Move to Drive trash then go through the Drive API (`files.update`, trash sets `trashed`, so it still lands in the Drive trash), followed by `fscache/clear` so rclone's cached path-to-ID map is not stale. A download uses rclone's `backend copyid`. A shared-name folder has to be renamed before it can be downloaded.
 - No scrollbars are drawn anywhere.
 - Footer note under the list: item count and a hint that Google-native files open in the browser.
 - v1: actions apply to one highlighted file. Multi-select with bulk actions comes later. Moving between accounts is v1.x.
@@ -194,7 +195,7 @@ Left nav (small colored squares are section markers, not folders, and stay as sq
 - **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).
 - **Mounting drives:** WinFsp status box. Installed = green box with a note. Missing = yellow box, a note that everything else works without it, and a button that opens the WinFsp download page. Detect WinFsp at startup.
 - **Appearance:** Theme chips: System / Light / Dark.
-- **About and help:** Open log folder, Copy diagnostics, Check for updates, and the note that Binbo talks to its sync engine on this PC only.
+- **About and help:** Check for updates (asks GitHub's releases API for the newest version, only when pressed, and links to the download page when one is newer), Show the welcome guide, Open log folder, Copy diagnostics, a Support Binbo link to the tip page, and the note that Binbo talks to its sync engine on this PC only.
 
 ### 9.5 Tray menu
 A popup above the taskbar tray icon:
@@ -204,6 +205,9 @@ A popup above the taskbar tray icon:
 - **Sync all** (primary) and **Pause all / Resume**. Pausing changes the status line and the tray icon.
 - Menu items: Open Binbo, Settings, Quit Binbo ("Stops all syncing").
 - **Tray icon states**, which differ by badge shape as well as color: in step (no badge), syncing (blue badge, up arrow), needs your review (yellow badge, exclamation mark), problem (red badge, cross), paused (grey badge, two bars).
+
+### 9.6 First-run guide
+A dialog over the main window the first time Binbo opens, until it is closed once (the `welcomed` setting). Four steps, each ticked off from the real state: save your own Google app, add a drive, pair a folder, review the first sync. Only the next step has a button, which goes to the screen where it is done. It can be opened again from About and help.
 
 ## 10. Features by phase
 **v1 (build now):** everything in section 9; account add/remove via rclone OAuth; per-drive storage and a combined free-space total; file browser actions; folder pairs with dry run; one-way and opt-in two-way; sync progress, history and cancel; tray and background sync; mounting with WinFsp detection; autostart.

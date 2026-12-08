@@ -2,6 +2,8 @@
 //!
 //! Drive allows several items with the same name while rclone addresses them by path,
 //! so every change first checks that its target is unambiguous and its destination free.
+//! An item whose name is shared is picked by its Drive id instead, and changed through
+//! Google, since a path would not say which one is meant.
 
 use std::path::Path;
 
@@ -10,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::{
     error::{Error, Result},
+    google::Change,
     platform, problem,
     rclone::client::{Client, Entry},
 };
@@ -81,12 +84,22 @@ pub struct Item {
     pub parent: String,
     pub name: String,
     pub is_dir: bool,
+    /// The Drive id, sent when another item in the folder has the same name.
+    #[serde(default)]
+    pub id: Option<String>,
 }
 
 impl Item {
     fn path(&self) -> String {
         join(&self.parent, &self.name)
     }
+}
+
+/// A change to make through Google, because the item's name is shared.
+#[derive(Debug, PartialEq, Eq)]
+pub struct IdChange {
+    pub file: String,
+    pub change: Change,
 }
 
 #[derive(Debug, Serialize)]
@@ -168,12 +181,26 @@ pub async fn create_folder(client: &Client, root: &Root, parent: &str, name: &st
     .await
 }
 
-pub async fn rename(client: &Client, root: &Root, item: &Item, new_name: &str) -> Result<()> {
+/// Done here unless the name is shared, in which case the change is handed back to
+/// be made by id.
+pub async fn rename(
+    client: &Client,
+    root: &Root,
+    item: &Item,
+    new_name: &str,
+) -> Result<Option<IdChange>> {
     let new_name = validate_name(new_name)?;
     relocate(client, root, item, &item.parent, new_name).await
 }
 
-pub async fn move_to(client: &Client, root: &Root, item: &Item, new_parent: &str) -> Result<()> {
+/// Done here unless the name is shared, in which case the change is handed back to
+/// be made by id.
+pub async fn move_to(
+    client: &Client,
+    root: &Root,
+    item: &Item,
+    new_parent: &str,
+) -> Result<Option<IdChange>> {
     relocate(client, root, item, new_parent, &item.name).await
 }
 
@@ -183,12 +210,12 @@ async fn relocate(
     item: &Item,
     parent: &str,
     name: &str,
-) -> Result<()> {
-    expect_single(client, root, item).await?;
+) -> Result<Option<IdChange>> {
+    let found = expect_single(client, root, item).await?;
     let from = item.path();
     let to = join(parent, name);
     if from == to {
-        return Ok(());
+        return Ok(None);
     }
     if item.is_dir && is_inside(parent, &from) {
         return Err(Error::Invalid(
@@ -197,6 +224,14 @@ async fn relocate(
     }
     expect_free(client, root, parent, name).await?;
 
+    if let Some(file) = found.shared_id {
+        let change = if parent == item.parent {
+            Change::Rename(name.to_owned())
+        } else {
+            Change::Move(folder_id(client, root, parent).await?)
+        };
+        return Ok(Some(IdChange { file, change }));
+    }
     if item.is_dir {
         run(
             client,
@@ -217,10 +252,18 @@ async fn relocate(
         )
         .await
     }
+    .map(|()| None)
 }
 
-pub async fn trash(client: &Client, root: &Root, item: &Item) -> Result<()> {
-    expect_single(client, root, item).await?;
+/// Done here unless the name is shared, in which case the change is handed back to
+/// be made by id. Either way the item goes to the Drive trash.
+pub async fn trash(client: &Client, root: &Root, item: &Item) -> Result<Option<IdChange>> {
+    if let Some(file) = expect_single(client, root, item).await?.shared_id {
+        return Ok(Some(IdChange {
+            file,
+            change: Change::Trash,
+        }));
+    }
     let method = if item.is_dir {
         "operations/purge"
     } else {
@@ -232,6 +275,7 @@ pub async fn trash(client: &Client, root: &Root, item: &Item) -> Result<()> {
         json!({ "fs": root.trash_fs, "remote": item.path() }),
     )
     .await
+    .map(|()| None)
 }
 
 /// Uploads one local file. An existing file is never replaced.
@@ -275,8 +319,14 @@ pub async fn download(
     item: &Item,
     destination: &Path,
 ) -> Result<Transfer> {
-    let entry = expect_single(client, root, item).await?;
+    let Found { entry, shared_id } = expect_single(client, root, item).await?;
 
+    if item.is_dir && shared_id.is_some() {
+        return Err(Error::Invalid(format!(
+            "Several folders here are called {}. Rename this one first, then download it.",
+            item.name
+        )));
+    }
     if item.is_dir {
         let wanted = platform::current().local_file_name(&item.name);
         let name = unused_name(&wanted, |candidate| destination.join(candidate).exists());
@@ -302,17 +352,33 @@ pub async fn download(
         return Err(Error::Invalid("Choose where to save the file.".into()));
     };
     let name = name.to_string_lossy().into_owned();
-    let job = client
-        .start_job(
-            "operations/copyfile",
-            json!({
-                "srcFs": root.fs,
-                "srcRemote": item.path(),
-                "dstFs": folder.display().to_string(),
-                "dstRemote": name,
-            }),
-        )
-        .await?;
+    let job = match shared_id {
+        Some(file) => {
+            // A shortcut's id names the file it points to first.
+            let target = file.split('\t').next().unwrap_or_default();
+            // rclone splits this at forward slashes to find the folder.
+            let path = destination.display().to_string().replace('\\', "/");
+            client
+                .start_job(
+                    "backend/command",
+                    json!({ "command": "copyid", "fs": root.fs, "arg": [target, path] }),
+                )
+                .await?
+        }
+        None => {
+            client
+                .start_job(
+                    "operations/copyfile",
+                    json!({
+                        "srcFs": root.fs,
+                        "srcRemote": item.path(),
+                        "dstFs": folder.display().to_string(),
+                        "dstRemote": name,
+                    }),
+                )
+                .await?
+        }
+    };
     Ok(Transfer { job, name })
 }
 
@@ -343,27 +409,63 @@ async fn run(client: &Client, method: &str, params: Value) -> Result<()> {
     Ok(())
 }
 
-async fn expect_single(client: &Client, root: &Root, item: &Item) -> Result<Entry> {
+struct Found {
+    entry: Entry,
+    /// The Drive id to act on, when another item here has the same name.
+    shared_id: Option<String>,
+}
+
+async fn expect_single(client: &Client, root: &Root, item: &Item) -> Result<Found> {
     let entries = client.list(&root.fs, &item.parent).await?;
     find_single(entries, item)
 }
 
-fn find_single(entries: Vec<Entry>, item: &Item) -> Result<Entry> {
-    let mut matches = entries
+fn find_single(entries: Vec<Entry>, item: &Item) -> Result<Found> {
+    let matches: Vec<Entry> = entries
         .into_iter()
-        .filter(|entry| entry.name == item.name && entry.is_dir == item.is_dir);
-    match (matches.next(), matches.next()) {
-        (Some(entry), None) => Ok(entry),
-        (None, _) => Err(Error::Invalid(format!(
+        .filter(|entry| entry.name == item.name && entry.is_dir == item.is_dir)
+        .collect();
+    let shared = matches.len() > 1;
+    let entry = match &item.id {
+        Some(id) => matches
+            .into_iter()
+            .find(|entry| entry.id.as_ref() == Some(id)),
+        // Without an id there is no telling which one was meant.
+        None if shared => {
+            return Err(Error::Invalid(format!(
+                "Several items here are called {}. Refresh and try again.",
+                item.name
+            )))
+        }
+        None => matches.into_iter().next(),
+    };
+    let entry = entry.ok_or_else(|| {
+        Error::Invalid(format!(
             "{} is no longer there. Refresh and try again.",
             item.name
-        ))),
-        (Some(_), Some(_)) => Err(Error::Invalid(format!(
-            "Several items here are called {}. Rename them on drive.google.com first, \
-             so Binbo cannot pick the wrong one.",
-            item.name
-        ))),
+        ))
+    })?;
+    let shared_id = if shared { entry.id.clone() } else { None };
+    Ok(Found { entry, shared_id })
+}
+
+/// The Drive id of a folder, or `None` for the top of the drive.
+async fn folder_id(client: &Client, root: &Root, path: &str) -> Result<Option<String>> {
+    if path.is_empty() {
+        return Ok(None);
     }
+    let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let folder = Item {
+        parent: parent.to_owned(),
+        name: name.to_owned(),
+        is_dir: true,
+        id: None,
+    };
+    let entry = expect_single(client, root, &folder).await?.entry;
+    entry
+        .id
+        .map(Some)
+        .ok_or_else(|| Error::Invalid(format!("{name} is not a Drive folder.")))
 }
 
 async fn expect_free(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
@@ -447,6 +549,7 @@ mod tests {
             parent: String::new(),
             name: name.into(),
             is_dir: false,
+            id: None,
         }
     }
 
@@ -457,9 +560,33 @@ mod tests {
     }
 
     #[test]
+    fn picks_a_shared_name_by_its_id() {
+        let with_id = |id: &str| Entry {
+            id: Some(id.into()),
+            ..entry("a.txt", false)
+        };
+        let twins = vec![with_id("one"), with_id("two")];
+        let wanted = Item {
+            id: Some("two".into()),
+            ..item("a.txt")
+        };
+        let found = find_single(twins.clone(), &wanted).unwrap();
+        assert_eq!(found.shared_id.as_deref(), Some("two"));
+
+        let single = find_single(vec![with_id("one")], &item("a.txt")).unwrap();
+        assert_eq!(single.shared_id, None);
+
+        let gone = Item {
+            id: Some("three".into()),
+            ..item("a.txt")
+        };
+        assert!(find_single(twins, &gone).is_err());
+    }
+
+    #[test]
     fn tells_a_file_from_a_folder_with_the_same_name() {
         let pair = vec![entry("a", true), entry("a", false)];
-        assert!(!find_single(pair, &item("a")).unwrap().is_dir);
+        assert!(!find_single(pair, &item("a")).unwrap().entry.is_dir);
     }
 
     #[test]

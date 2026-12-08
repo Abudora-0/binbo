@@ -1577,6 +1577,26 @@ button.large {
   flex: 1 1 260px;
 }
 
+/* A quiet row, so asking for support never competes with the settings. */
+.support {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 16px;
+  padding: 14px 0;
+  border-block: 1px solid var(--rule);
+}
+
+.support > div {
+  flex: 1 1 260px;
+}
+
+.support .icon {
+  color: var(--problem);
+}
+
 .tile.alarm {
   border-width: 3px;
   border-top-width: 5px;
@@ -1732,6 +1752,107 @@ input[type="checkbox"]:checked::after {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* First-run guide */
+
+.dialog.welcome {
+  width: min(560px, calc(100vw - 32px));
+  padding: 28px;
+}
+
+.welcome-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.welcome-head h2 {
+  font-size: 28px;
+}
+
+.welcome-head p {
+  margin-top: 4px;
+}
+
+.welcome-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-steps li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.welcome-steps p {
+  font-size: 13px;
+}
+
+/* Each step takes one of the drive colors in turn. */
+.welcome-steps li:nth-child(1) {
+  --step: var(--drive-0-icon);
+}
+
+.welcome-steps li:nth-child(2) {
+  --step: var(--drive-1-icon);
+}
+
+.welcome-steps li:nth-child(3) {
+  --step: var(--drive-2-icon);
+}
+
+.welcome-steps li:nth-child(4) {
+  --step: var(--drive-3-icon);
+}
+
+.welcome-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--step);
+  border-radius: 50%;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 15px;
+}
+
+.welcome-steps li.done .welcome-mark {
+  background: var(--step);
+  color: var(--panel);
+}
+
+.welcome-steps li.done strong {
+  color: var(--muted);
+}
+
+.welcome-steps li.current .welcome-mark {
+  background: color-mix(in srgb, var(--step) 22%, transparent);
+}
+
+.welcome .dialog-buttons {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.welcome-later {
+  font-size: 12.5px;
 }
 
 .folder-picker {

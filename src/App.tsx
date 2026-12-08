@@ -10,6 +10,7 @@ import {
 import { DriveTabs } from "./components/DriveTabs";
 import { EngineNotice } from "./components/EngineNotice";
 import { Header, type Section } from "./components/Header";
+import { Welcome } from "./components/Welcome";
 import { Browser } from "./screens/browser/Browser";
 import { DrivesScreen } from "./screens/DrivesScreen";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
@@ -43,6 +44,7 @@ export function App() {
   const [paths, setPaths] = useState<Record<number, string>>({});
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [welcomeAsked, setWelcomeAsked] = useState(false);
 
   const { storage, problems, refresh } = useStorage(accounts ?? [], ready);
   const signIn = useSignIn();
@@ -101,6 +103,11 @@ export function App() {
     if (next === "sync") setSyncVisit((n) => n + 1);
   };
   useSubscription(onNavigate, (next) => openSection(next as Section));
+  const showWelcome = settings.preferences !== null && (welcomeAsked || !settings.preferences.welcomed);
+  const closeWelcome = () => {
+    setWelcomeAsked(false);
+    if (!settings.preferences?.welcomed) void settings.change({ welcomed: true });
+  };
   const resume = () => void setPaused(false).catch((reason) => setError(String(reason)));
 
   return (
@@ -177,6 +184,7 @@ export function App() {
             engine={engine}
             shortcut={desktop.shortcut}
             mounts={mounts.status}
+            onShowWelcome={() => setWelcomeAsked(true)}
           />
         )}
 
@@ -216,6 +224,18 @@ export function App() {
           </div>
         )}
       </main>
+      {showWelcome && accounts && client && (
+        <Welcome
+          client={client}
+          accounts={accounts}
+          pairs={sync.pairs ?? []}
+          onGo={(next) => {
+            closeWelcome();
+            openSection(next);
+          }}
+          onClose={closeWelcome}
+        />
+      )}
     </div>
   );
 }

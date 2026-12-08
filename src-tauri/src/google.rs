@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use reqwest::{header::RANGE, StatusCode, Url};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::{
     db::Db,
@@ -123,12 +123,98 @@ pub async fn read_file(
     }
 }
 
+/// What to do to an item picked by its Drive id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Rename(String),
+    /// Into the folder with this id, or the top of the drive.
+    Move(Option<String>),
+    Trash,
+}
+
+/// Changes one item picked by its Drive id. `None` when the token is no longer accepted.
+pub async fn change_file(access_token: &str, file: &str, change: &Change) -> Result<Option<()>> {
+    let failed =
+        |error: reqwest::Error| Error::Invalid(format!("Google did not make the change: {error}"));
+    let client = reqwest::Client::builder()
+        .timeout(ABOUT_TIMEOUT)
+        .build()
+        .map_err(failed)?;
+    // A shortcut is changed itself, not the file it points to.
+    let id = file.rsplit('\t').next().unwrap_or_default();
+
+    let mut url = item_url(id, "")?;
+    let body = match change {
+        Change::Rename(name) => json!({ "name": name }),
+        Change::Trash => json!({ "trashed": true }),
+        Change::Move(to) => {
+            let Some(item) = fetch(&client, access_token, item_url(id, "fields=parents")?).await?
+            else {
+                return Ok(None);
+            };
+            let to = match to {
+                Some(to) => to.clone(),
+                None => {
+                    let Some(root) =
+                        fetch(&client, access_token, item_url("root", "fields=id")?).await?
+                    else {
+                        return Ok(None);
+                    };
+                    root["id"].as_str().unwrap_or_default().to_owned()
+                }
+            };
+            let from: Vec<&str> = item["parents"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            url.query_pairs_mut()
+                .append_pair("addParents", &to)
+                .append_pair("removeParents", &from.join(","));
+            json!({})
+        }
+    };
+    let request = client.patch(url).bearer_auth(access_token).json(&body);
+    let response = request.send().await.map_err(failed)?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        return Ok(None);
+    }
+    response.error_for_status().map_err(failed)?;
+    Ok(Some(()))
+}
+
+async fn fetch(client: &reqwest::Client, access_token: &str, url: Url) -> Result<Option<Value>> {
+    let failed = |error: reqwest::Error| Error::Invalid(format!("Google did not answer: {error}"));
+    let response = client
+        .get(url)
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .map_err(failed)?;
+    if response.status() == StatusCode::UNAUTHORIZED {
+        return Ok(None);
+    }
+    let value = response
+        .error_for_status()
+        .map_err(failed)?
+        .json()
+        .await
+        .map_err(failed)?;
+    Ok(Some(value))
+}
+
 fn file_url(file: &str) -> Result<Url> {
     // rclone writes a shortcut as two ids with a tab between, the file's first.
-    let id = file.split('\t').next().unwrap_or_default();
+    item_url(file.split('\t').next().unwrap_or_default(), "alt=media")
+}
+
+/// Only a bare id goes into the address, never something that could change it.
+fn item_url(id: &str, query: &str) -> Result<Url> {
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+    let separator = if query.is_empty() { "" } else { "&" };
     let url = Url::parse(&format!(
-        "{FILES_URL}/{id}?alt=media&supportsAllDrives=true"
+        "{FILES_URL}/{id}?supportsAllDrives=true{separator}{query}"
     ));
     match url {
         Ok(url) if !id.is_empty() && id.bytes().all(plain) => Ok(url),

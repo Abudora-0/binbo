@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-2f6fdb" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/version-1.1.0-2f6fdb" alt="Version 1.1.0">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/Rust-backend-b7410e?logo=rust&logoColor=white" alt="Rust backend">
@@ -37,7 +37,8 @@ browse the files, preview them, and keep folders on your PC in step with folders
 
 - Shows several Google Drive accounts side by side, with the storage used in each and the free
   space across all of them.
-- Uploads, downloads, renames, moves and trashes files, and makes new folders.
+- Uploads, downloads, renames, moves and trashes files, and makes new folders. Drive lets two
+  files share a name; Binbo still acts on the one you picked.
 - Previews images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in the browser.
 - Syncs folder pairs up, down or both ways, by hand, every hour or every day.
 - Does a dry run before a new pair syncs, so you see each file that would be added, updated or
@@ -48,6 +49,8 @@ browse the files, preview them, and keep folders on your PC in step with folders
 - Keeps running in the tray, with Ctrl Alt B to bring the window back.
 - Mounts a drive as a letter in File Explorer, if WinFsp is installed.
 - Follows the Windows light or dark theme, or the one you pick.
+- Walks you through the first setup in four steps, and tells you when a new version is out if you
+  ask it to check.
 
 ## Install
 
@@ -59,7 +62,8 @@ The installer is not code signed yet, so Windows SmartScreen warns you the first
 Binbo signs in with a Google app that you create yourself. It takes about 10 minutes, once, and
 the app shows the steps. They are also in [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md).
 
-To update, run a newer installer. Uninstalling keeps your drives, pairs and settings unless you
+To update, run a newer installer. Settings, About and help, Check for updates tells you when one
+is out. Uninstalling keeps your drives, pairs and settings unless you
 tick the box to delete the application data. Entries in Windows Credential Manager stay either way.
 
 ## How it behaves
@@ -167,6 +171,16 @@ vercel deploy --prod --cwd site
 | `site/` | Landing page, setup guide and privacy policy |
 
 The build spec and milestones are in [docs/SPEC.md](docs/SPEC.md).
+
+## Support
+
+Binbo is free and made by one person. If it saves you some time, you can
+[buy me a coffee](SUPPORT_LINK_PENDING). Bug reports and ideas are just as welcome in
+[the issues](https://github.com/Abudora-0/binbo/issues).
+
+## License
+
+Binbo is released under the [MIT License](LICENSE).
 
 ## Credits
 

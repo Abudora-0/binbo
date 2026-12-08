@@ -16,6 +16,7 @@ fn item(parent: &str, name: &str, is_dir: bool) -> Item {
         parent: parent.into(),
         name: name.into(),
         is_dir,
+        id: None,
     }
 }
 

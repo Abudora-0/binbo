@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use crate::{
     db::{Account, Db},
     error::{Error, Result},
-    google::{self, Credentials},
+    google::{self, Change, Credentials},
     random,
     rclone::{
         client::{Client, Part},
@@ -96,9 +96,34 @@ pub async fn read_file(
     prove(client, &remote).await?;
     google::read_file(&token(client, &remote).await?, file, start, limit)
         .await?
-        .ok_or_else(|| {
-            Error::Invalid("Google no longer accepts this sign-in. Reconnect the drive.".into())
-        })
+        .ok_or_else(signed_out)
+}
+
+/// Changes an item picked by its Drive id, for a name rclone's paths cannot tell apart.
+pub async fn change_file(
+    db: &Db,
+    client: &Client,
+    id: i64,
+    file: &str,
+    change: &Change,
+) -> Result<()> {
+    let remote = find(db, id)?.rclone_remote_name;
+    if google::change_file(&token(client, &remote).await?, file, change)
+        .await?
+        .is_none()
+    {
+        prove(client, &remote).await?;
+        google::change_file(&token(client, &remote).await?, file, change)
+            .await?
+            .ok_or_else(signed_out)?;
+    }
+    // rclone remembers which id each path led to, and that just changed behind its back.
+    client.call::<Value>("fscache/clear", json!({})).await?;
+    Ok(())
+}
+
+fn signed_out() -> Error {
+    Error::Invalid("Google no longer accepts this sign-in. Reconnect the drive.".into())
 }
 
 async fn token(client: &Client, remote: &str) -> Result<String> {

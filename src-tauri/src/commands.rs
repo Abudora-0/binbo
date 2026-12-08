@@ -14,7 +14,7 @@ use crate::{
     accounts,
     db::{Account, Db},
     desktop, diagnostics,
-    drive::{self, Item, Part, Progress, Root, Storage, TextPreview, Transfer},
+    drive::{self, IdChange, Item, Part, Progress, Root, Storage, TextPreview, Transfer},
     error::{Error, Result},
     google,
     mounts::{self, Mounts},
@@ -27,6 +27,7 @@ use crate::{
     sign_in::{Popup, View},
     sync::{Job, Pair, PairView, PlanView, Service, Settings},
     tray,
+    updates::{self, Update},
 };
 
 pub struct App {
@@ -95,6 +96,15 @@ impl App {
         let account = accounts::find(&self.db, account_id)?;
         let root = Root::google(&account.rclone_remote_name);
         Ok((self.engine.client()?, root))
+    }
+
+    /// Makes through Google a change that rclone could not make by path.
+    async fn finish(&self, account_id: i64, change: Option<IdChange>) -> Result<()> {
+        let Some(IdChange { file, change }) = change else {
+            return Ok(());
+        };
+        let client = self.engine.client()?;
+        accounts::change_file(&self.db, &client, account_id, &file, &change).await
     }
 
     /// Part of one file, picked by its path, or by its Drive id when the name is shared.
@@ -292,7 +302,8 @@ pub async fn rename_item(
     new_name: String,
 ) -> Result<()> {
     let (client, root) = app.drive(account_id)?;
-    drive::rename(&client, &root, &item, &new_name).await
+    let change = drive::rename(&client, &root, &item, &new_name).await?;
+    app.finish(account_id, change).await
 }
 
 #[tauri::command]
@@ -303,13 +314,15 @@ pub async fn move_item(
     new_parent: String,
 ) -> Result<()> {
     let (client, root) = app.drive(account_id)?;
-    drive::move_to(&client, &root, &item, &new_parent).await
+    let change = drive::move_to(&client, &root, &item, &new_parent).await?;
+    app.finish(account_id, change).await
 }
 
 #[tauri::command]
 pub async fn trash_item(app: State<'_, App>, account_id: i64, item: Item) -> Result<()> {
     let (client, root) = app.drive(account_id)?;
-    drive::trash(&client, &root, &item).await
+    let change = drive::trash(&client, &root, &item).await?;
+    app.finish(account_id, change).await
 }
 
 #[tauri::command]
@@ -511,6 +524,29 @@ pub fn open_setup_page(handle: AppHandle, page: String) -> Result<()> {
         .opener()
         .open_url(*url, None::<&str>)
         .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+}
+
+/// Binbo's own pages, by name for the same reason as the setup pages.
+const PROJECT_PAGES: &[(&str, &str)] = &[
+    ("releases", updates::RELEASES_PAGE),
+    ("support", "SUPPORT_LINK_PENDING"),
+];
+
+#[tauri::command]
+pub fn open_project_page(handle: AppHandle, page: String) -> Result<()> {
+    let (_, url) = PROJECT_PAGES
+        .iter()
+        .find(|(name, _)| *name == page)
+        .ok_or_else(|| Error::Invalid("There is no such page.".into()))?;
+    handle
+        .opener()
+        .open_url(*url, None::<&str>)
+        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+}
+
+#[tauri::command]
+pub async fn check_for_update(handle: AppHandle) -> Result<Update> {
+    updates::check(&handle.package_info().version.to_string()).await
 }
 
 #[tauri::command]

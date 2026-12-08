@@ -16,6 +16,7 @@ pub mod rclone;
 pub mod sign_in;
 pub mod sync;
 mod tray;
+mod updates;
 
 use std::{error::Error, fs, process, sync::Arc};
 
@@ -111,6 +112,8 @@ pub fn run() {
             commands::open_setup_page,
             commands::open_log_folder,
             commands::diagnostics,
+            commands::open_project_page,
+            commands::check_for_update,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Binbo");

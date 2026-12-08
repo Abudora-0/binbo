@@ -34,6 +34,8 @@ pub struct Preferences {
     pub upload_limit_mb: u64,
     /// The share of a pair's files that may be removed before typing is required.
     pub mass_delete_limit_pct: u64,
+    /// The first-run guide has been seen.
+    pub welcomed: bool,
 }
 
 impl Default for Preferences {
@@ -47,6 +49,7 @@ impl Default for Preferences {
             max_transfers: 4,
             upload_limit_mb: 0,
             mass_delete_limit_pct: 20,
+            welcomed: false,
         }
     }
 }
@@ -69,6 +72,7 @@ impl Preferences {
                 defaults.mass_delete_limit_pct,
                 parsed,
             )?,
+            welcomed: read(db, "welcomed", defaults.welcomed, parsed)?,
         };
         if !TRANSFERS.contains(&preferences.max_transfers) {
             preferences.max_transfers = defaults.max_transfers;
@@ -106,6 +110,7 @@ impl Preferences {
                 "mass_delete_limit_pct",
                 self.mass_delete_limit_pct.to_string(),
             ),
+            ("welcomed", self.welcomed.to_string()),
         ] {
             db.set_setting(key, &value)?;
         }
@@ -154,6 +159,7 @@ mod tests {
             max_transfers: 8,
             upload_limit_mb: 5,
             mass_delete_limit_pct: 30,
+            welcomed: true,
         };
         chosen.save(&db).unwrap();
         assert_eq!(Preferences::load(&db).unwrap(), chosen);

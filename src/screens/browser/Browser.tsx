@@ -78,7 +78,12 @@ export function Browser(props: Props) {
   const segments = path.split("/").filter(Boolean);
   const title = segments.at(-1) ?? account.displayName;
   const mount = mounts.of(account.id);
-  const itemOf = (entry: Entry): Item => ({ parent: path, name: entry.name, isDir: entry.isDir });
+  const itemOf = (entry: Entry): Item => {
+    const twins = rows.filter((row) => row.entry.name === entry.name && row.entry.isDir === entry.isDir);
+    // A shared name is picked by id, as a path would not say which one is meant.
+    const id = twins.length > 1 ? entry.id : null;
+    return { parent: path, name: entry.name, isDir: entry.isDir, ...(id && { id }) };
+  };
   const pairOf = (entry: Entry) => {
     const itemPath = joinPath(path, entry.name);
     return pairs.find(({ remotePath }) => !remotePath || itemPath === remotePath || itemPath.startsWith(`${remotePath}/`));

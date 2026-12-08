@@ -1,6 +1,6 @@
 {
   "cleanUrls": true,
-  "redirects": [{ "source": "/download", "destination": "/download/Binbo_1.0.0_x64-setup.exe", "permanent": false }],
+  "redirects": [{ "source": "/download", "destination": "/download/Binbo_1.1.0_x64-setup.exe", "permanent": false }],
   "headers": [
     {
       "source": "/assets/fonts/(.*)",

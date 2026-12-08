@@ -1,9 +1,11 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
+  checkForUpdate,
   diagnostics,
   openLogFolder,
   openMountHelperPage,
+  openProjectPage,
   type EngineStatus,
   type GoogleClient,
   type MountStatus,
@@ -11,6 +13,7 @@ import {
   type ThemeChoice,
 } from "../../api/rclone";
 import { Chips } from "../../components/Chips";
+import { Icon } from "../../components/Icon";
 import { Switch } from "../../components/Switch";
 import { GoogleConnection } from "../GoogleConnection";
 import { SetupChecklist } from "./SetupChecklist";
@@ -27,6 +30,7 @@ interface Props {
   engine: EngineStatus;
   shortcut: boolean;
   mounts: MountStatus | null;
+  onShowWelcome: () => void;
 }
 
 /** Section markers in the side list, matched by the top edge of each card. */
@@ -190,7 +194,7 @@ export function SettingsScreen(props: Props) {
             </Row>
           </Card>
 
-          <About engine={engine} />
+          <About engine={engine} onShowWelcome={props.onShowWelcome} />
         </div>
       </div>
     </div>
@@ -228,9 +232,10 @@ function Mounting({ status }: { status: MountStatus | null }) {
   );
 }
 
-function About({ engine }: { engine: EngineStatus }) {
+function About({ engine, onShowWelcome }: { engine: EngineStatus; onShowWelcome: () => void }) {
   const [version, setVersion] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [update, setUpdate] = useState<"checking" | "current" | string | null>(null);
 
   useEffect(() => {
     void getVersion().then(setVersion);
@@ -245,6 +250,18 @@ function About({ engine }: { engine: EngineStatus }) {
     }
   }
 
+  async function check() {
+    setUpdate("checking");
+    setMessage(null);
+    try {
+      const found = await checkForUpdate();
+      setUpdate(found.newer ? found.latest : "current");
+    } catch (reason) {
+      setUpdate(null);
+      setMessage(String(reason));
+    }
+  }
+
   return (
     <Card id="about" title="About and help">
       <p className="muted stack">
@@ -252,6 +269,10 @@ function About({ engine }: { engine: EngineStatus }) {
         {engine.state === "ready" && ` · rclone ${engine.version.replace(/^v/, "")}`}
       </p>
       <div className="toolbar stack-row">
+        <button onClick={() => void check()} disabled={update === "checking"}>
+          {update === "checking" ? "Checking…" : "Check for updates"}
+        </button>
+        <button onClick={onShowWelcome}>Show the welcome guide</button>
         <button onClick={() => void run(openLogFolder, null)}>Open log folder</button>
         <button
           onClick={() =>
@@ -261,10 +282,32 @@ function About({ engine }: { engine: EngineStatus }) {
           Copy diagnostics
         </button>
       </div>
+      {update === "current" && <p className="muted stack" role="status">You have the newest version.</p>}
+      {update !== null && update !== "checking" && update !== "current" && (
+        <div className="helper-box" role="status">
+          <div>
+            <strong>Binbo {update} is out</strong>
+            <p>Download the new installer and run it. Your drives, pairs and settings stay as they are.</p>
+          </div>
+          <button className="primary" onClick={() => void run(() => openProjectPage("releases"), null)}>
+            Open the download page
+          </button>
+        </div>
+      )}
       {message && <p className="muted stack" role="status">{message}</p>}
+      <div className="support">
+        <div>
+          <strong>Enjoying Binbo?</strong>
+          <p className="muted">It is free and made by one person. A coffee helps keep it going.</p>
+        </div>
+        <button onClick={() => void run(() => openProjectPage("support"), null)}>
+          <Icon name="heart" />
+          Support Binbo
+        </button>
+      </div>
       <p className="muted stack">
-        Binbo talks to its sync engine on this PC only. Nothing is sent anywhere except to Google, from your own
-        computer. To update, run a newer installer.
+        Binbo talks to its sync engine on this PC only. Your files go only between this PC and Google. Checking for
+        updates asks GitHub for the newest version number, and only when you press the button.
       </p>
     </Card>
   );
