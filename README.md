@@ -168,15 +168,15 @@ vercel deploy --prod --cwd site
 | `src-tauri/src/problem.rs` | Plain messages for rclone errors, with credentials masked |
 | `src-tauri/src/preferences.rs` | The settings, their defaults and allowed values |
 | `src-tauri/src/platform/` | Everything specific to one operating system |
-| `site/` | Landing page, setup guide and privacy policy |
+| `site/` | Landing page, setup guide, privacy policy and support page |
 
 The build spec and milestones are in [docs/SPEC.md](docs/SPEC.md).
 
 ## Support
 
-Binbo is free and made by one person. If it saves you some time, you can
-[buy me a coffee](SUPPORT_LINK_PENDING). Bug reports and ideas are just as welcome in
-[the issues](https://github.com/Abudora-0/binbo/issues).
+Binbo is free and made by one person. If it saves you some time, the
+[support page](https://binbo-drive.vercel.app/support) lists ways to help. Bug reports and ideas
+are just as welcome in [the issues](https://github.com/Abudora-0/binbo/issues).
 
 ## License
 

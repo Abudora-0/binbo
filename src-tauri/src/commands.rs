@@ -529,7 +529,7 @@ pub fn open_setup_page(handle: AppHandle, page: String) -> Result<()> {
 /// Binbo's own pages, by name for the same reason as the setup pages.
 const PROJECT_PAGES: &[(&str, &str)] = &[
     ("releases", updates::RELEASES_PAGE),
-    ("support", "SUPPORT_LINK_PENDING"),
+    ("support", "https://binbo-drive.vercel.app/support"),
 ];
 
 #[tauri::command]
