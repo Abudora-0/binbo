@@ -1688,12 +1688,12 @@ figcaption {
   display: flex;
   height: 56px;
   align-items: center;
+  gap: 12px;
 }
 
 .node-folders svg {
   width: 52px;
   height: 45px;
-  margin-left: -8px;
 }
 
 .line {
@@ -1850,29 +1850,76 @@ figcaption {
   color: var(--ink);
 }
 
+/* Footer, with the three drive colors along its top like the app's storage bar */
+
 .footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px 32px;
-  padding: 34px var(--gutter) 44px;
-  font-size: 14px;
+  padding: 62px var(--gutter) 30px;
+  border-top: 5px solid;
+  border-image: linear-gradient(90deg, #2f6fdb 0 45%, #2e9e5b 45% 75%, #f2b705 75%) 1;
+  background: var(--panel);
+  font-size: 15px;
 }
 
-.footer nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
+.footer-top {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 40px 32px;
 }
 
-.footer p {
-  margin-left: auto;
+.footer-about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.footer-about p {
+  max-width: 30ch;
   color: var(--muted);
+}
+
+.footer h2 {
+  margin-bottom: 14px;
+  font: 700 15px/1.4 var(--sans);
+}
+
+.footer li + li {
+  margin-top: 9px;
+}
+
+.footer li a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.footer li a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 32px;
+  margin-top: 48px;
+  padding-top: 22px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* Text pages: setup guide and privacy */
 
+body:has(> .doc-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
 .doc-page {
+  flex: 1 0 auto;
+  width: 100%;
   max-width: 780px;
   margin: 48px auto 80px;
   padding: 0 20px;
@@ -2055,8 +2102,16 @@ figcaption {
     rotate: 90deg;
   }
 
-  .footer p {
-    margin-left: 0;
+  .footer {
+    padding-top: 44px;
+  }
+
+  .footer-top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .footer-about {
+    grid-column: 1 / -1;
   }
 
   .navbar .btn {
