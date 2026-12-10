@@ -1,6 +1,6 @@
 {
   "cleanUrls": true,
-  "redirects": [{ "source": "/download", "destination": "/download/Binbo_1.2.0_x64-setup.exe", "permanent": false }],
+  "redirects": [{ "source": "/download", "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.2.0/Binbo_1.2.0_x64-setup.exe", "permanent": false }],
   "headers": [
     {
       "source": "/assets/fonts/(.*)",

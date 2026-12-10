@@ -160,15 +160,14 @@ node scripts/release.mjs
 ### Website
 
 The landing page in [site/](site) is plain HTML, CSS and JavaScript, hosted in the Vercel project
-`binbo-drive`. It serves the installer itself. After a new build, update the version and SHA-256 in
-`site/index.html` and the file name in `site/vercel.json`, then copy the installer in and deploy:
+`binbo-drive`. Every push to `main` deploys it, and its download link points at the GitHub release.
+
+For a new version, publish the release first. Then update the version and SHA-256 in
+`site/index.html` and the download address in `site/vercel.json`, check them against the build, and
+push:
 
 ```powershell
 node scripts/site.mjs
-```
-
-```powershell
-vercel deploy --prod --cwd site
 ```
 
 ### Layout
