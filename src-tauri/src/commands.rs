@@ -26,8 +26,7 @@ use crate::{
     },
     sign_in::{Popup, View},
     sync::{Job, Pair, PairView, PlanView, Service, Settings},
-    tray,
-    updates::{self, Update},
+    tray, updates,
 };
 
 pub struct App {
@@ -42,6 +41,8 @@ pub struct App {
     sign_in_link: Mutex<Option<String>>,
     /// Where the page a sign-in ends on is kept for rclone.
     sign_in_page: PathBuf,
+    /// Uploads and downloads that may still be running.
+    transfers: Mutex<Vec<u64>>,
 }
 
 impl App {
@@ -62,7 +63,42 @@ impl App {
             sign_in: Mutex::new(None),
             sign_in_link: Mutex::new(None),
             sign_in_page,
+            transfers: Mutex::new(Vec::new()),
         }
+    }
+
+    fn transfers(&self) -> MutexGuard<'_, Vec<u64>> {
+        self.transfers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn track(&self, transfer: Transfer) -> Transfer {
+        self.transfers().push(transfer.job);
+        transfer
+    }
+
+    /// Whether a sync, transfer or sign-in is under way, which a restart would cut off.
+    pub async fn working(&self) -> bool {
+        if self.sync.running() || self.pending_sign_in().is_some() {
+            return true;
+        }
+        let Ok(client) = self.engine.client() else {
+            return false;
+        };
+        let jobs = self.transfers().clone();
+        for job in jobs {
+            // rclone forgets a job some time after it ends, which also means it is over.
+            match client.job_status(job).await {
+                Ok(status) if !status.finished => return true,
+                _ => self.transfers().retain(|other| *other != job),
+            }
+        }
+        false
+    }
+
+    pub async fn mounted(&self) -> bool {
+        self.mounts.any_mounted().await.unwrap_or(false)
     }
 
     fn pending_sign_in(&self) -> MutexGuard<'_, Option<Arc<Notify>>> {
@@ -333,7 +369,8 @@ pub async fn upload_file(
     source: PathBuf,
 ) -> Result<Transfer> {
     let (client, root) = app.drive(account_id)?;
-    drive::upload(&client, &root, &parent, &source).await
+    let transfer = drive::upload(&client, &root, &parent, &source).await?;
+    Ok(app.track(transfer))
 }
 
 #[tauri::command]
@@ -344,7 +381,8 @@ pub async fn download_item(
     destination: PathBuf,
 ) -> Result<Transfer> {
     let (client, root) = app.drive(account_id)?;
-    drive::download(&client, &root, &item, &destination).await
+    let transfer = drive::download(&client, &root, &item, &destination).await?;
+    Ok(app.track(transfer))
 }
 
 #[tauri::command]
@@ -527,10 +565,7 @@ pub fn open_setup_page(handle: AppHandle, page: String) -> Result<()> {
 }
 
 /// Binbo's own pages, by name for the same reason as the setup pages.
-const PROJECT_PAGES: &[(&str, &str)] = &[
-    ("releases", updates::RELEASES_PAGE),
-    ("support", "https://binbo-drive.vercel.app/support"),
-];
+const PROJECT_PAGES: &[(&str, &str)] = &[("support", "https://binbo-drive.vercel.app/support")];
 
 #[tauri::command]
 pub fn open_project_page(handle: AppHandle, page: String) -> Result<()> {
@@ -545,8 +580,18 @@ pub fn open_project_page(handle: AppHandle, page: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn check_for_update(handle: AppHandle) -> Result<Update> {
-    updates::check(&handle.package_info().version.to_string()).await
+pub async fn check_for_update(handle: AppHandle) -> Result<Option<String>> {
+    updates::check(&handle).await
+}
+
+#[tauri::command]
+pub async fn offered_update(handle: AppHandle) -> Result<Option<String>> {
+    updates::offer(&handle).await
+}
+
+#[tauri::command]
+pub async fn install_update(handle: AppHandle) -> Result<()> {
+    updates::install(&handle).await
 }
 
 #[tauri::command]

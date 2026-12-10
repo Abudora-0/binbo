@@ -66,6 +66,11 @@ pub fn register_shortcut(app: &AppHandle) -> bool {
     }
 }
 
+pub fn main_is_hidden(app: &AppHandle) -> bool {
+    app.get_webview_window(MAIN)
+        .is_some_and(|window| !window.is_visible().unwrap_or(true))
+}
+
 pub fn show_main(app: &AppHandle) {
     tray::hide(app);
     if let Some(window) = app.get_webview_window(MAIN) {

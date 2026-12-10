@@ -32,6 +32,7 @@ use crate::{
         engine::{Engine, Launch},
     },
     sync::Service,
+    updates::Updates,
 };
 
 pub fn run() {
@@ -50,6 +51,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _, event| {
@@ -114,6 +116,8 @@ pub fn run() {
             commands::diagnostics,
             commands::open_project_page,
             commands::check_for_update,
+            commands::offered_update,
+            commands::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Binbo");
@@ -160,10 +164,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let sync = Service::new(db.clone(), engine.clone(), data)?;
     let shortcut = desktop::register_shortcut(app.handle());
     let mounts = Mounts::new(db.clone(), engine.clone());
+    let hidden = updates::take_start_hidden(&db);
     app.manage(App::new(db, engine, sync, mounts, shortcut, sign_in_page));
+    app.manage(Updates::default());
 
     let arguments: Vec<String> = std::env::args().collect();
-    desktop::start(app.handle(), started_in_background(&arguments))?;
+    desktop::start(app.handle(), hidden || started_in_background(&arguments))?;
+    // A development build is not a release to be replaced.
+    if !cfg!(debug_assertions) {
+        updates::run_schedule(app.handle().clone());
+    }
     Ok(())
 }
 

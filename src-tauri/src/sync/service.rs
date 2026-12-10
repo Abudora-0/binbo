@@ -448,6 +448,11 @@ impl Service {
         self.changed();
     }
 
+    /// Whether any pair is syncing right now.
+    pub fn running(&self) -> bool {
+        !lock(&self.0.running).is_empty()
+    }
+
     pub fn cancel(&self, pair_id: i64) {
         if let Some(run) = lock(&self.0.running).get(&pair_id) {
             run.cancel.send_replace(true);

@@ -31,6 +31,7 @@ interface Props {
   shortcut: boolean;
   mounts: MountStatus | null;
   onShowWelcome: () => void;
+  onShowUpdate: (version: string) => void;
 }
 
 /** Section markers in the side list, matched by the top edge of each card. */
@@ -52,6 +53,7 @@ const edge = (id: SectionId) => ({ "--bar": SECTIONS.find(([section]) => section
 const REMOVAL_LIMITS: [number, string][] = [10, 20, 30].map((n) => [n, `${n}%`]);
 const UPLOAD_LIMITS: [number, string][] = [[0, "No limit"], [1, "1 MB/s"], [5, "5 MB/s"], [10, "10 MB/s"]];
 const THEMES: [ThemeChoice, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+const UPDATE_CHOICES: ["ask" | "auto", string][] = [["ask", "Ask me"], ["auto", "Update by itself"]];
 const MAX_TRANSFERS = 8;
 
 export function SettingsScreen(props: Props) {
@@ -194,7 +196,13 @@ export function SettingsScreen(props: Props) {
             </Row>
           </Card>
 
-          <About engine={engine} onShowWelcome={props.onShowWelcome} />
+          <About
+            engine={engine}
+            autoUpdate={preferences.autoUpdate}
+            onAutoUpdate={(autoUpdate) => onChange({ autoUpdate })}
+            onShowUpdate={props.onShowUpdate}
+            onShowWelcome={props.onShowWelcome}
+          />
         </div>
       </div>
     </div>
@@ -232,7 +240,15 @@ function Mounting({ status }: { status: MountStatus | null }) {
   );
 }
 
-function About({ engine, onShowWelcome }: { engine: EngineStatus; onShowWelcome: () => void }) {
+interface AboutProps {
+  engine: EngineStatus;
+  autoUpdate: boolean;
+  onAutoUpdate: (autoUpdate: boolean) => void;
+  onShowUpdate: (version: string) => void;
+  onShowWelcome: () => void;
+}
+
+function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }: AboutProps) {
   const [version, setVersion] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [update, setUpdate] = useState<"checking" | "current" | string | null>(null);
@@ -254,8 +270,7 @@ function About({ engine, onShowWelcome }: { engine: EngineStatus; onShowWelcome:
     setUpdate("checking");
     setMessage(null);
     try {
-      const found = await checkForUpdate();
-      setUpdate(found.newer ? found.latest : "current");
+      setUpdate((await checkForUpdate()) ?? "current");
     } catch (reason) {
       setUpdate(null);
       setMessage(String(reason));
@@ -268,6 +283,14 @@ function About({ engine, onShowWelcome }: { engine: EngineStatus; onShowWelcome:
         Version {version}
         {engine.state === "ready" && ` · rclone ${engine.version.replace(/^v/, "")}`}
       </p>
+      <Row title="When a new version is out" note="Binbo looks when it starts and once a day.">
+        <Chips
+          label="When a new version is out"
+          value={autoUpdate ? "auto" : "ask"}
+          options={UPDATE_CHOICES}
+          onChange={(choice) => onAutoUpdate(choice === "auto")}
+        />
+      </Row>
       <div className="toolbar stack-row">
         <button onClick={() => void check()} disabled={update === "checking"}>
           {update === "checking" ? "Checking…" : "Check for updates"}
@@ -287,10 +310,10 @@ function About({ engine, onShowWelcome }: { engine: EngineStatus; onShowWelcome:
         <div className="helper-box" role="status">
           <div>
             <strong>Binbo {update} is out</strong>
-            <p>Download the new installer and run it. Your drives, pairs and settings stay as they are.</p>
+            <p>Binbo can download and install it now. Your drives, pairs and settings stay as they are.</p>
           </div>
-          <button className="primary" onClick={() => void run(() => openProjectPage("releases"), null)}>
-            Open the download page
+          <button className="primary" onClick={() => onShowUpdate(update)}>
+            Update now
           </button>
         </div>
       )}
@@ -306,8 +329,8 @@ function About({ engine, onShowWelcome }: { engine: EngineStatus; onShowWelcome:
         </button>
       </div>
       <p className="muted stack">
-        Binbo talks to its sync engine on this PC only. Your files go only between this PC and Google. Checking for
-        updates asks GitHub for the newest version number, and only when you press the button.
+        Binbo talks to its sync engine on this PC only. Your files go only between this PC and Google. To look for
+        updates it asks GitHub for the newest release, and sends nothing about you.
       </p>
     </Card>
   );

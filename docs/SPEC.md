@@ -29,7 +29,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at, email (the Google address, filled in after sign-in)
 - FolderPair: id, account_id, local_path, remote_path, mode ("one_way_up" | "one_way_down" | "two_way"), skip_gdocs (bool, default true), schedule ("manual" | "hourly" | "daily", default manual), enabled, last_run_at, last_status
 - SyncJob: id, pair_id, started_at, finished_at, status, files_added, files_updated, files_trashed, bytes, error_summary
-- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct, welcomed)
+- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct, welcomed, auto_update, start_hidden, tried_update)
 
 ## 6. Safety rules (hard requirements)
 1. One-way is the default. Two-way is opt-in per pair, tagged "Advanced", with a warning, and uses `--resilient`. Check that the bundled rclone version supports the conflict options (copy both and rename one as a conflict copy); if not, say so in the UI.
@@ -195,7 +195,7 @@ Left nav (small colored squares are section markers, not folders, and stay as sq
 - **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).
 - **Mounting drives:** WinFsp status box. Installed = green box with a note. Missing = yellow box, a note that everything else works without it, and a button that opens the WinFsp download page. Detect WinFsp at startup.
 - **Appearance:** Theme chips: System / Light / Dark.
-- **About and help:** Check for updates (asks GitHub's releases API for the newest version, only when pressed, and links to the download page when one is newer), Show the welcome guide, Open log folder, Copy diagnostics, a Support Binbo link to the tip page, and the note that Binbo talks to its sync engine on this PC only.
+- **About and help:** "When a new version is out" chips (Ask me, the default / Update by itself), Check for updates (offers Update now when there is a newer version), Show the welcome guide, Open log folder, Copy diagnostics, a Support Binbo link to the tip page, and the note that Binbo talks to its sync engine on this PC only.
 
 ### 9.5 Tray menu
 A popup above the taskbar tray icon:
@@ -208,6 +208,12 @@ A popup above the taskbar tray icon:
 
 ### 9.6 First-run guide
 A dialog over the main window the first time Binbo opens, until it is closed once (the `welcomed` setting). Four steps, each ticked off from the real state: save your own Google app, add a drive, pair a folder, review the first sync. Only the next step has a button, which goes to the screen where it is done. It can be opened again from About and help.
+
+### 9.7 Updates
+Tauri's updater, reading `latest.json` from the latest GitHub release. The installer is signed and the signature is checked before it runs. Binbo looks when it starts and every 24 hours.
+- **Ask me:** a dialog with Later and Update now, once per version while Binbo is open, and a Windows notification if the window is hidden.
+- **Update by itself:** installs when no sync, transfer or sign-in is running, and only just after starting or while the window is hidden. A Binbo that was hidden in the tray comes back hidden. It asks instead if a drive is mounted, or if that version was already tried and did not take.
+- rclone is stopped before the installer runs, since the installer replaces it.
 
 ## 10. Features by phase
 **v1 (build now):** everything in section 9; account add/remove via rclone OAuth; per-drive storage and a combined free-space total; file browser actions; folder pairs with dry run; one-way and opt-in two-way; sync progress, history and cancel; tray and background sync; mounting with WinFsp detection; autostart.

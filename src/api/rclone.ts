@@ -270,6 +270,8 @@ export interface Preferences {
   massDeleteLimitPct: number;
   /** The first-run guide has been seen. */
   welcomed: boolean;
+  /** Install updates without asking. */
+  autoUpdate: boolean;
 }
 
 export const getPreferences = () => invoke<Preferences>("preferences");
@@ -340,16 +342,19 @@ export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audienc
 /** Opens a page of the Google Cloud console in the browser. */
 export const openSetupPage = (page: SetupPage) => invoke<void>("open_setup_page", { page });
 
-export const openProjectPage = (page: "releases" | "support") =>
-  invoke<void>("open_project_page", { page });
+export const openProjectPage = (page: "support") => invoke<void>("open_project_page", { page });
 
-export interface Update {
-  current: string;
-  latest: string;
-  newer: boolean;
-}
+/** The newer version, or null when this one is the newest. */
+export const checkForUpdate = () => invoke<string | null>("check_for_update");
 
-export const checkForUpdate = () => invoke<Update>("check_for_update");
+/** The version waiting for the user's say, if any. */
+export const offeredUpdate = () => invoke<string | null>("offered_update");
+
+/** Downloads the update and restarts Binbo into it. */
+export const installUpdate = () => invoke<void>("install_update");
+
+export const onUpdateOffer = (handle: (version: string) => void): Promise<UnlistenFn> =>
+  listen<string>("update://offer", (event) => handle(event.payload));
 
 export const openLogFolder = () => invoke<void>("open_log_folder");
 

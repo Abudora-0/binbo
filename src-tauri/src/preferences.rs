@@ -36,6 +36,8 @@ pub struct Preferences {
     pub mass_delete_limit_pct: u64,
     /// The first-run guide has been seen.
     pub welcomed: bool,
+    /// Install updates without asking.
+    pub auto_update: bool,
 }
 
 impl Default for Preferences {
@@ -50,6 +52,7 @@ impl Default for Preferences {
             upload_limit_mb: 0,
             mass_delete_limit_pct: 20,
             welcomed: false,
+            auto_update: false,
         }
     }
 }
@@ -73,6 +76,7 @@ impl Preferences {
                 parsed,
             )?,
             welcomed: read(db, "welcomed", defaults.welcomed, parsed)?,
+            auto_update: read(db, "auto_update", defaults.auto_update, parsed)?,
         };
         if !TRANSFERS.contains(&preferences.max_transfers) {
             preferences.max_transfers = defaults.max_transfers;
@@ -111,6 +115,7 @@ impl Preferences {
                 self.mass_delete_limit_pct.to_string(),
             ),
             ("welcomed", self.welcomed.to_string()),
+            ("auto_update", self.auto_update.to_string()),
         ] {
             db.set_setting(key, &value)?;
         }
@@ -160,6 +165,7 @@ mod tests {
             upload_limit_mb: 5,
             mass_delete_limit_pct: 30,
             welcomed: true,
+            auto_update: true,
         };
         chosen.save(&db).unwrap();
         assert_eq!(Preferences::load(&db).unwrap(), chosen);

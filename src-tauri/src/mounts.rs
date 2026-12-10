@@ -119,6 +119,15 @@ impl Mounts {
         })
     }
 
+    pub async fn any_mounted(&self) -> Result<bool> {
+        Ok(self
+            .status()
+            .await?
+            .drives
+            .iter()
+            .any(|drive| drive.mounted))
+    }
+
     pub async fn mount(&self, account_id: i64, letter: char) -> Result<()> {
         let _turn = self.turn.lock().await;
         let platform = platform::current();

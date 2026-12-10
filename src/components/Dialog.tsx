@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 interface Props {
   title: string;
   submitLabel: string;
+  cancelLabel?: string;
   tone?: "primary" | "trash";
   canSubmit?: boolean;
   /** The dialog closes when this resolves, and shows the error when it rejects. */
@@ -11,7 +12,9 @@ interface Props {
   children: ReactNode;
 }
 
-export function Dialog({ title, submitLabel, tone = "primary", canSubmit = true, onSubmit, onClose, children }: Props) {
+export function Dialog(props: Props) {
+  const { title, submitLabel, cancelLabel = "Cancel", tone = "primary", canSubmit = true } = props;
+  const { onSubmit, onClose, children } = props;
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +52,7 @@ export function Dialog({ title, submitLabel, tone = "primary", canSubmit = true,
         <div className="stack">{children}</div>
         {error && <p className="error stack" role="alert">{error}</p>}
         <div className="dialog-buttons">
-          <button type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" onClick={onClose} disabled={busy}>{cancelLabel}</button>
           <button type="submit" className={tone} disabled={busy || !canSubmit}>
             {busy ? "Working…" : submitLabel}
           </button>
