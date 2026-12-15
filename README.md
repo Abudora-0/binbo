@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.0-2f6fdb" alt="Version 1.2.0">
+  <img src="https://img.shields.io/badge/version-1.3.0-2f6fdb" alt="Version 1.3.0">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/Rust-backend-b7410e?logo=rust&logoColor=white" alt="Rust backend">
