@@ -20,7 +20,7 @@ use tokio::{
 
 use super::{
     plan::{self, Action, Change, Plan, Side, TwoWay},
-    run,
+    run, EXCLUDED,
 };
 use crate::{
     error::{Error, Result},
@@ -54,9 +54,10 @@ const OPTIONS: &[&str] = &[
 const PARTIAL: &str = ".binbo-partial";
 const PARTIAL_FILES: &str = "*.binbo-partial";
 
-/// What bisync remembers about both sides after a successful run.
+/// What bisync remembers about both sides after a successful run. Files that became
+/// excluded since would read as removed, so a new exclusion list needs a new name.
 fn history(state: &Path) -> PathBuf {
-    state.join("history")
+    state.join("history-2")
 }
 
 fn staging(state: &Path) -> PathBuf {
@@ -144,14 +145,21 @@ fn first_plan(mirror: Plan) -> Plan {
     }
 }
 
-async fn later_plan(engine: &Engine, local: &str, remote: &str, state: &Path) -> Result<Plan> {
-    unlock(state)?;
-    let before = Listings::read(&history(state))?;
+fn bisync(engine: &Engine, local: &str, remote: &str, state: &Path) -> Result<Command> {
     let mut command = engine.command()?;
     command
         .args(["bisync", local, remote, "--workdir"])
         .arg(history(state))
         .args(OPTIONS)
+        .args(EXCLUDED.iter().flat_map(|rule| ["--exclude", *rule]));
+    Ok(command)
+}
+
+async fn later_plan(engine: &Engine, local: &str, remote: &str, state: &Path) -> Result<Plan> {
+    unlock(state)?;
+    let before = Listings::read(&history(state))?;
+    let mut command = bisync(engine, local, remote, state)?;
+    command
         // The limits are Binbo's to enforce, and it needs to see the whole plan.
         .args([
             "--dry-run",
@@ -497,11 +505,8 @@ pub(super) fn command(
     options: Options,
 ) -> Result<Command> {
     let two_way = plan.two_way.unwrap_or_default();
-    let mut command = engine.command()?;
+    let mut command = bisync(engine, local, remote, state)?;
     command
-        .args(["bisync", local, remote, "--workdir"])
-        .arg(history(state))
-        .args(OPTIONS)
         .arg("--backup-dir1")
         .arg(staging(state))
         .args(["--log-level", "NOTICE"])

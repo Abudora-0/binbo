@@ -14,6 +14,11 @@ use serde::{Deserialize, Serialize};
 
 pub use service::{Event, PairView, PlanView, Service};
 
+/// Folders that can be rebuilt, so no mode transfers them. rclone also leaves what
+/// is excluded where it is, so copies already on either side are never removed.
+/// Changing this list means renaming the two-way history, see `twoway::history`.
+const EXCLUDED: &[&str] = &["node_modules/**", ".venv/**", "venv/**", "__pycache__/**"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {

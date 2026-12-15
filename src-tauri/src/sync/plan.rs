@@ -16,7 +16,7 @@ use tokio::{
     time::{sleep, Duration},
 };
 
-use super::{twoway, Mode, Settings};
+use super::{twoway, Mode, Settings, EXCLUDED};
 use crate::{
     drive::Root,
     error::{Error, Result},
@@ -253,6 +253,7 @@ pub(super) async fn dry_run(
         .args(["sync", source, destination, "--dry-run"])
         .args(["--use-json-log", "--log-level", "NOTICE", "--stats", "0"])
         .args(["--retries", "1", "--create-empty-src-dirs", "--fast-list"])
+        .args(EXCLUDED.iter().flat_map(|rule| ["--exclude", *rule]))
         .args(options)
         .arg("--combined")
         .arg(&report.0);

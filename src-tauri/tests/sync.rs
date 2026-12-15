@@ -523,3 +523,151 @@ async fn two_way_recycles_what_it_removes_or_replaces_on_this_pc() {
     assert_eq!(fs::read_dir(staging).unwrap().count(), 0);
     assert!(fixture.plan().await.changes.is_empty());
 }
+
+const EXCLUDED_FILES: [&str; 5] = [
+    "node_modules/pkg/index.js",
+    "app/node_modules/pkg/index.js",
+    "app/.venv/pyvenv.cfg",
+    "app/venv/pyvenv.cfg",
+    "app/src/__pycache__/main.pyc",
+];
+
+/// Puts a file of its own, holding `tag`, in every kind of excluded folder.
+fn put_excluded(folder: &Path, tag: &str) {
+    for name in EXCLUDED_FILES {
+        put(folder, name, tag, 1);
+    }
+}
+
+fn assert_kept(folder: &Path, tag: &str) {
+    for name in EXCLUDED_FILES {
+        assert_eq!(read(folder, name), tag, "{name}");
+    }
+}
+
+fn all_paths(plan: &Plan) -> Vec<&str> {
+    plan.changes
+        .iter()
+        .map(|change| change.path.as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_up_sync_leaves_excluded_folders_alone() {
+    let fixture = fixture(Mode::OneWayUp).await;
+    let local = fixture.local.path();
+    let drive = fixture.remote.path().join("Pair");
+    put_excluded(local, "pc");
+    put_excluded(&drive, "drive, longer");
+    put(local, "app/.git/HEAD", "ref", 1);
+    put(local, "app/main.py", "code", 1);
+    put(local, "only-pc/node_modules/a.js", "pc", 1);
+    put(&drive, "only-drive/node_modules/b.js", "drive", 1);
+
+    let plan = fixture.plan().await;
+    assert_eq!(all_paths(&plan), ["app/.git/HEAD", "app/main.py"]);
+    assert_eq!(plan.confirmation(), Confirm::Nothing);
+
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!((report.files_added, report.files_trashed), (2, 0));
+    assert_eq!(read(&drive, "app/.git/HEAD"), "ref");
+    assert_kept(local, "pc");
+    assert_kept(&drive, "drive, longer");
+    assert_eq!(read(&drive, "only-drive/node_modules/b.js"), "drive");
+    assert!(!drive.join("only-pc/node_modules").exists());
+}
+
+#[tokio::test]
+async fn a_down_sync_leaves_excluded_folders_alone() {
+    let fixture = fixture(Mode::OneWayDown).await;
+    let local = fixture.local.path();
+    let drive = fixture.remote.path().join("Pair");
+    put_excluded(local, "pc");
+    put_excluded(&drive, "drive, longer");
+    put(&drive, "app/main.py", "code", 1);
+    put(local, "only-pc/node_modules/a.js", "pc", 1);
+    put(&drive, "only-drive/node_modules/b.js", "drive", 1);
+
+    let plan = fixture.plan().await;
+    assert_eq!(all_paths(&plan), ["app/main.py"]);
+    assert_eq!(plan.confirmation(), Confirm::Nothing);
+
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!((report.files_added, report.files_trashed), (1, 0));
+    assert_eq!(read(local, "app/main.py"), "code");
+    assert_kept(local, "pc");
+    assert_kept(&drive, "drive, longer");
+    assert_eq!(read(local, "only-pc/node_modules/a.js"), "pc");
+    assert!(!local.join("only-drive/node_modules").exists());
+}
+
+#[tokio::test]
+async fn a_two_way_sync_leaves_excluded_folders_alone() {
+    let fixture = fixture(Mode::TwoWay).await;
+    let local = fixture.local.path();
+    let drive = fixture.remote.path().join("Pair");
+    put_excluded(local, "pc");
+    put_excluded(&drive, "drive, longer");
+    put(local, "app/.git/HEAD", "ref", 1);
+    put(local, "app/main.py", "code", 1);
+    put(local, "old/notes.txt", "notes", 1);
+    put(local, "old/node_modules/a.js", "pc", 1);
+    put(local, "empty/node_modules/b.js", "pc", 1);
+
+    let first = fixture.plan().await;
+    assert_eq!(
+        all_paths(&first),
+        ["app/.git/HEAD", "app/main.py", "old/notes.txt"]
+    );
+    let report = fixture.run(&first).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_kept(local, "pc");
+    assert_kept(&drive, "drive, longer");
+
+    // Changes inside an excluded folder are not changes to the pair.
+    put(local, "app/venv/added.txt", "pc", 0);
+    fs::remove_file(drive.join("app/venv/pyvenv.cfg")).unwrap();
+    assert!(fixture.plan().await.changes.is_empty());
+    put(&drive, "app/venv/pyvenv.cfg", "drive, longer", 1);
+
+    // Removing a folder on either side spares what is excluded inside it.
+    put(&drive, "old/node_modules/c.js", "drive", 1);
+    fs::remove_dir_all(local.join("old")).unwrap();
+    fs::remove_dir_all(drive.join("empty")).unwrap();
+    let plan = fixture.plan().await;
+    assert_eq!(
+        sides(&plan, Action::Trash),
+        [("old/notes.txt", Some(Side::Drive))]
+    );
+    let report = fixture.run(&plan).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert!(!drive.join("old/notes.txt").exists());
+    assert_eq!(read(&drive, "old/node_modules/c.js"), "drive");
+    assert_eq!(read(local, "empty/node_modules/b.js"), "pc");
+
+    // The kept folders come back empty, and nothing else follows.
+    for _ in 0..2 {
+        let plan = fixture.plan().await;
+        assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+        let report = fixture.run(&plan).await;
+        assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    }
+    assert_eq!(read(&drive, "old/node_modules/c.js"), "drive");
+    assert_eq!(read(local, "empty/node_modules/b.js"), "pc");
+    assert_kept(local, "pc");
+    assert_kept(&drive, "drive, longer");
+}
+
+#[tokio::test]
+async fn two_way_history_from_before_the_exclusions_is_not_trusted() {
+    let (fixture, _drive) = synced_both_ways().await;
+    let state = fixture.state.path();
+    fs::rename(state.join("history-2"), state.join("history")).unwrap();
+
+    let plan = fixture.plan().await;
+    assert!(plan.two_way.unwrap().first);
+    let report = fixture.run_approved(&SCHEDULED).await;
+    assert_eq!(report.status, Outcome::Review);
+}

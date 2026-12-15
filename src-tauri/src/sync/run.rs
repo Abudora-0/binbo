@@ -18,7 +18,7 @@ use tokio::{
 
 use super::{
     plan::{self, Action, Plan, Side},
-    twoway, Mode, Outcome, Settings,
+    twoway, Mode, Outcome, Settings, EXCLUDED,
 };
 use crate::{
     drive::Root,
@@ -351,6 +351,7 @@ impl Run<'_> {
                     "dstFs": destination,
                     "createEmptySrcDirs": true,
                     "_config": config,
+                    "_filter": { "ExcludeRule": EXCLUDED },
                 }),
             )
             .await?;

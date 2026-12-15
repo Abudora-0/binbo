@@ -70,6 +70,13 @@ tick the box to delete the application data. Entries in Windows Credential Manag
 
 ## How it behaves
 
+### Folders that are not synced
+
+Sync pairs skip folders named `node_modules`, `.venv`, `venv` and `__pycache__`, at any depth, since
+they can be rebuilt. Copies already on either side stay where they are and are never removed. A
+two-way pair may bring back a deleted folder, empty, while the other side still has one of these
+inside it.
+
 ### Two-way sync
 
 Two-way is chosen per pair and runs `rclone bisync`. The first sync only adds files. Where the two
