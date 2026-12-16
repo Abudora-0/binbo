@@ -55,7 +55,9 @@ export function PairForm(props: Props) {
   const [picking, setPicking] = useState<string | null>(null);
 
   const account = accounts.find((a) => a.id === settings.accountId) ?? accounts[0]!;
-  const remotePath = remote.trim().replace(/^\/+|\/+$/g, "");
+  // Drive allows spaces at the ends of a name, so only the slashes are removed.
+  const remotePath = remote.trim() === "" ? "" : remote.replace(/^\/+|\/+$/g, "");
+  const edgeSpaces = remotePath.split("/").some((part) => part !== part.trim());
   const { mode } = settings;
   const twoWay = mode === "two_way";
   // Google files have no local copy that could be sent back.
@@ -141,6 +143,14 @@ export function PairForm(props: Props) {
                 </div>
               </div>
             </div>
+            {edgeSpaces && (
+              <p className="notice" role="note">
+                <span>
+                  A folder name here starts or ends with a space. Binbo keeps names exactly as typed, so this must
+                  match the folder in the drive. Use Browse to pick it.
+                </span>
+              </p>
+            )}
           </Step>
 
           <Step number={3} title="Which direction?">

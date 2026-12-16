@@ -40,7 +40,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 6. Google-native files (Docs, Sheets, Slides) are skipped in sync (`--drive-skip-gdocs`), counted in the summary, and still shown in the browser with "Open in browser".
 7. Never log tokens or secrets. Protect the rclone config (rclone config encryption and/or the OS credential store).
 8. Crash safety: an interrupted sync must resume cleanly and never leave inconsistent state.
-9. Rate limits: back off on Google throttling. Default 4 concurrent transfers, adjustable 1-8.
+9. Rate limits: back off on Google throttling. Default 8 concurrent transfers, adjustable 1-16.
 
 ## 7. Design system
 
@@ -191,7 +191,7 @@ Left nav (small colored squares are section markers, not folders, and stay as sq
 - **Setup checklist:** what a new PC needs, each marked Ready, Needed or Optional: Windows with WebView2, the bundled rclone, the user's own Google app, a connected account, and WinFsp for mounting.
 - **Google connection:** Client ID, Client secret (password field), a "Connected" pill, and the note that the Google app should be set to "In production" so sign-ins do not expire after 7 days. A collapsible step-by-step guide to creating the client, open until one is saved, with buttons for the Google Cloud pages. The same card comes first on the Drives screen until a client is saved.
 - **Safety:** mass-delete limit chips (10% / 20% / 30%, default 20%); "Dry run before the first sync" and "Deleted files go to the Drive trash" shown as "Always on".
-- **Speed and limits:** files at the same time (stepper 1-8, default 4); upload speed limit chips (No limit, 1, 5, 10 MB/s).
+- **Speed and limits:** files at the same time (stepper 1-16, default 8); upload speed limit chips (No limit, 1, 5, 10 MB/s).
 - **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).
 - **Mounting drives:** WinFsp status box. Installed = green box with a note. Missing = yellow box, a note that everything else works without it, and a button that opens the WinFsp download page. Detect WinFsp at startup.
 - **Appearance:** Theme chips: System / Light / Dark.

@@ -57,13 +57,17 @@ impl Root {
     }
 
     /// One folder of the drive as the source or destination of a sync. Removals go
-    /// to the trash, and hitting Google's daily upload limit stops the run.
+    /// to the trash, and hitting Google's daily upload limit stops the run. The
+    /// shorter pacer sleep keeps thousands of small files from queuing behind
+    /// rclone's own 100 ms gap between calls; rclone still backs off if Google pushes back.
     pub fn sync_fs(&self, path: &str, skip_gdocs: bool) -> String {
         let Some(remote) = &self.remote else {
             return join_fs(&self.fs, path);
         };
         let skip = if skip_gdocs { ",skip_gdocs=true" } else { "" };
-        format!("{remote},use_trash=true,stop_on_upload_limit=true{skip}:{path}")
+        format!(
+            "{remote},use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200{skip}:{path}"
+        )
     }
 
     /// The whole drive, Google-native files included.
@@ -613,11 +617,12 @@ mod tests {
         assert_eq!(root.trash_fs, "gd_1,use_trash=true:");
         assert_eq!(
             root.sync_fs("Thesis", true),
-            "gd_1,use_trash=true,stop_on_upload_limit=true,skip_gdocs=true:Thesis"
+            "gd_1,use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200,skip_gdocs=true:Thesis"
         );
         assert_eq!(
             root.sync_fs("", false),
-            "gd_1,use_trash=true,stop_on_upload_limit=true:"
+            "gd_1,use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200:"
         );
+        assert!(root.sync_fs("University ", false).ends_with(":University "));
     }
 }

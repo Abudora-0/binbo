@@ -10,7 +10,7 @@ use crate::{
 
 const UPLOAD_LIMITS: [u64; 4] = [0, 1, 5, 10];
 const REMOVAL_LIMITS: [u64; 3] = [10, 20, 30];
-const TRANSFERS: std::ops::RangeInclusive<u64> = 1..=8;
+const TRANSFERS: std::ops::RangeInclusive<u64> = 1..=16;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,7 +48,7 @@ impl Default for Preferences {
             keep_in_tray: true,
             close_to_tray: true,
             notify_on_review: false,
-            max_transfers: 4,
+            max_transfers: 8,
             upload_limit_mb: 0,
             mass_delete_limit_pct: 20,
             welcomed: false,
@@ -161,7 +161,7 @@ mod tests {
             keep_in_tray: false,
             close_to_tray: false,
             notify_on_review: true,
-            max_transfers: 8,
+            max_transfers: 16,
             upload_limit_mb: 5,
             mass_delete_limit_pct: 30,
             welcomed: true,

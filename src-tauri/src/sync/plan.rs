@@ -21,7 +21,7 @@ use crate::{
     drive::Root,
     error::{Error, Result},
     platform, random,
-    rclone::engine::Engine,
+    rclone::{client::Entry, engine::Engine},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -218,11 +218,17 @@ async fn check_drive_folder(engine: &Engine, drive: &Root, settings: &Settings) 
         .partition(|entry| entry.is_dir);
     let reason = match (folders.len(), files.len()) {
         (1, _) => return Ok(()),
-        (0, 0) if settings.mode == Mode::OneWayUp => return Ok(()),
-        (0, 0) => format!(
-            "/{path} is not in the drive. Create it there first, or choose it again if it \
-             was moved or renamed."
-        ),
+        (0, 0) => match look_alike(&entries, name) {
+            Some(other) => format!(
+                "The drive has a folder called \"{other}\", which differs from \"{name}\" only by \
+                 spaces at the ends. Choose it with Browse so Binbo uses that exact name."
+            ),
+            None if settings.mode == Mode::OneWayUp => return Ok(()),
+            None => format!(
+                "/{path} is not in the drive. Create it there first, or choose it again if it \
+                 was moved or renamed."
+            ),
+        },
         (0, _) => format!("/{path} in the drive is a file. Choose a folder."),
         _ => format!(
             "Several folders in the drive are called {name}. Rename them on \
@@ -230,6 +236,14 @@ async fn check_drive_folder(engine: &Engine, drive: &Root, settings: &Settings) 
         ),
     };
     Err(Error::Invalid(reason))
+}
+
+/// A folder whose name matches except for spaces at the ends, which are easy to miss.
+fn look_alike<'a>(entries: &'a [Entry], name: &str) -> Option<&'a str> {
+    entries
+        .iter()
+        .find(|entry| entry.is_dir && entry.name.trim() == name.trim())
+        .map(|entry| entry.name.as_str())
 }
 
 /// A file removed when dropped, so an abandoned plan leaves nothing behind.
@@ -430,6 +444,26 @@ mod tests {
             limit_percent: 20,
             ..Plan::default()
         }
+    }
+
+    fn folder(name: &str, is_dir: bool) -> Entry {
+        Entry {
+            id: None,
+            path: name.into(),
+            name: name.into(),
+            size: 0,
+            mime_type: String::new(),
+            mod_time: String::new(),
+            is_dir,
+        }
+    }
+
+    #[test]
+    fn spots_a_folder_that_differs_only_by_edge_spaces() {
+        let entries = [folder("University ", true), folder("Notes", false)];
+        assert_eq!(look_alike(&entries, "University"), Some("University "));
+        assert_eq!(look_alike(&entries, "Notes"), None);
+        assert_eq!(look_alike(&entries, "Other"), None);
     }
 
     #[test]

@@ -59,7 +59,7 @@ export function App() {
     },
     [refresh],
   );
-  const transfers = useTransfers(settings.preferences?.maxTransfers ?? 4, (transfer) => {
+  const transfers = useTransfers(settings.preferences?.maxTransfers ?? 8, (transfer) => {
     if (transfer.direction === "upload") changed(transfer.accountId);
   });
   const movedFolder = useRef(false);

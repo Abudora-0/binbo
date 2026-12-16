@@ -138,8 +138,13 @@ fn local_folder(path: &str) -> Result<PathBuf> {
     Ok(path.components().collect())
 }
 
+/// Drive allows spaces at the ends of a name, so only the slashes are removed.
 fn remote_folder(path: &str) -> Result<String> {
-    let path = path.trim().trim_matches('/');
+    let path = if path.trim().is_empty() {
+        ""
+    } else {
+        path.trim_matches('/')
+    };
     if !path.is_empty() && path.split('/').any(|part| matches!(part, "" | "." | "..")) {
         return refuse("That Drive folder path is not valid.");
     }
@@ -201,11 +206,19 @@ mod tests {
     #[test]
     fn tidies_paths() {
         let folder = tempfile::tempdir().unwrap();
-        let mut wanted = settings(folder.path(), " /Thesis/ ", Mode::OneWayUp);
+        let mut wanted = settings(folder.path(), "/Thesis/", Mode::OneWayUp);
         wanted.local_path.push('\\');
         let tidy = check(&wanted, None, &[], private()).unwrap();
         assert_eq!(tidy.local_path, folder.path().display().to_string());
         assert_eq!(tidy.remote_path, "Thesis");
+    }
+
+    #[test]
+    fn keeps_spaces_in_drive_folder_names() {
+        let folder = tempfile::tempdir().unwrap();
+        let wanted = settings(folder.path(), "/University /Notes ", Mode::OneWayUp);
+        let tidy = check(&wanted, None, &[], private()).unwrap();
+        assert_eq!(tidy.remote_path, "University /Notes ");
     }
 
     #[test]
@@ -218,6 +231,7 @@ mod tests {
             settings(&folder.path().join(".."), "Thesis", Mode::OneWayUp),
             settings(&missing, "Thesis", Mode::OneWayUp),
             settings(folder.path(), "", Mode::OneWayUp),
+            settings(folder.path(), "  ", Mode::OneWayUp),
             settings(folder.path(), "a/../b", Mode::OneWayUp),
             settings(private(), "Thesis", Mode::OneWayDown),
             settings(Path::new(r"C:\Windows\Temp"), "Thesis", Mode::OneWayDown),

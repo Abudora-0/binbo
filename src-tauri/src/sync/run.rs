@@ -328,7 +328,13 @@ impl Run<'_> {
         control: &mut Control,
     ) -> std::result::Result<(), Stop> {
         let (source, destination) = plan::endpoints(self.drive, self.settings);
-        let mut config = json!({ "Transfers": self.transfers, "UseListR": true });
+        // Drive folders keep their own modified time, and setting it is one slow call per
+        // folder, which added minutes to a sync that had copied its files already.
+        let mut config = json!({
+            "Transfers": self.transfers,
+            "UseListR": true,
+            "NoUpdateDirModTime": true,
+        });
         let method = if self.settings.mode == Mode::OneWayUp {
             // A second guard: rclone stops if it would remove more than was reviewed.
             config["MaxDelete"] = plan.totals(Action::Trash).files.into();

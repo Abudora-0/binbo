@@ -34,6 +34,7 @@ export function FolderPicker({ accountId, driveName, path, hidden, onPath }: Pro
           <button key={folder.id ?? index} type="button" onClick={() => onPath(joinPath(path, folder.name))}>
             <FileIcon kind="folder" />
             <span>{folder.name}</span>
+            {folder.name !== folder.name.trim() && <span className="muted">(name has a space at the start or end)</span>}
           </button>
         ))}
       </div>

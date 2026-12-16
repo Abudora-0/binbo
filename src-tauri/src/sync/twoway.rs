@@ -512,7 +512,8 @@ pub(super) fn command(
         .args(["--log-level", "NOTICE"])
         .args(["--stats", "500ms", "--stats-log-level", "NOTICE"])
         .arg("--transfers")
-        .arg(options.transfers.to_string());
+        .arg(options.transfers.to_string())
+        .arg("--no-update-dir-modtime");
     if options.upload_limit_mb > 0 {
         command.arg(format!("--bwlimit={}M:off", options.upload_limit_mb));
     }

@@ -54,7 +54,7 @@ const REMOVAL_LIMITS: [number, string][] = [10, 20, 30].map((n) => [n, `${n}%`])
 const UPLOAD_LIMITS: [number, string][] = [[0, "No limit"], [1, "1 MB/s"], [5, "5 MB/s"], [10, "10 MB/s"]];
 const THEMES: [ThemeChoice, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 const UPDATE_CHOICES: ["ask" | "auto", string][] = [["ask", "Ask me"], ["auto", "Update by itself"]];
-const MAX_TRANSFERS = 8;
+const MAX_TRANSFERS = 16;
 
 export function SettingsScreen(props: Props) {
   const { preferences, error, onChange, client, connected, onClientSaved, engine, shortcut, mounts } = props;
