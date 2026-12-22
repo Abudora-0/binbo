@@ -6,16 +6,16 @@ interface Props {
   accountId: number;
   driveName: string;
   path: string;
-  /** A folder to leave out, such as the one being moved. */
-  hidden?: string;
+  /** Folders to leave out, such as the ones being moved. */
+  hidden?: string[];
   onPath: (path: string) => void;
 }
 
 /** Walks the folders of one drive. */
 export function FolderPicker({ accountId, driveName, path, hidden, onPath }: Props) {
-  const { entries, error } = useFolder(accountId, path, 0);
+  const { entries, missing, error } = useFolder(accountId, path, 0);
   const folders = sortEntries(entries ?? []).filter(
-    (entry) => entry.isDir && joinPath(path, entry.name) !== hidden,
+    (entry) => entry.isDir && !hidden?.includes(joinPath(path, entry.name)),
   );
 
   return (
@@ -29,12 +29,13 @@ export function FolderPicker({ accountId, driveName, path, hidden, onPath }: Pro
         )}
         {error && <p className="error" role="alert">{error}</p>}
         {!entries && !error && <p className="muted" role="status">Loading…</p>}
+        {missing.length > 0 && <p className="muted">Some drives did not answer, so folders may be missing.</p>}
         {entries && folders.length === 0 && <p className="muted">No folders here.</p>}
         {folders.map((folder, index) => (
           <button key={folder.id ?? index} type="button" onClick={() => onPath(joinPath(path, folder.name))}>
             <FileIcon kind="folder" />
             <span>{folder.name}</span>
-            {folder.name !== folder.name.trim() && <span className="muted">(name has a space at the start or end)</span>}
+            {folder.name !== folder.name.trim() && <span className="muted">(space at the start or end)</span>}
           </button>
         ))}
       </div>

@@ -40,4 +40,4 @@ export function formatWhen(iso: string): string {
   return `${day}, ${clock.format(date)}`;
 }
 
-export const plural =(count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;

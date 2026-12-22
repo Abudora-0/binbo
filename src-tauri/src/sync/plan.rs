@@ -10,17 +10,13 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    time::{sleep, Duration},
-};
+use tokio::io::{AsyncBufReadExt, BufReader};
 
 use super::{twoway, Mode, Settings, EXCLUDED};
 use crate::{
-    drive::Root,
+    drive::{list_files, Root},
     error::{Error, Result},
-    platform, random,
+    platform, problem, random,
     rclone::{client::Entry, engine::Engine},
 };
 
@@ -29,7 +25,7 @@ use crate::{
 pub enum Action {
     Add,
     Update,
-    /// Moved to the Drive trash or the Recycle Bin, depending on the side.
+    /// Moved to the trash of the drive or the Recycle Bin, depending on the side.
     Trash,
     /// Edited on both sides of a two-way pair. Both versions are kept.
     Conflict,
@@ -188,14 +184,78 @@ pub async fn build(
     let (source, destination) = endpoints(drive, settings);
     let mut plan = if settings.mode == Mode::TwoWay {
         twoway::plan(engine, &source, &destination, state).await?
+    } else if drive.is_combined() {
+        let (mut plan, (present, repeated)) = tokio::try_join!(
+            dry_run(engine, &source, &destination, &[]),
+            present_files(engine, drive, settings),
+        )?;
+        expect_all_seen(&plan, &present, settings.mode)?;
+        // Going up, every copy is brought up to date. Only one can come down.
+        if settings.mode == Mode::OneWayDown {
+            plan.shared_names += repeated;
+        }
+        plan
     } else {
         dry_run(engine, &source, &destination, &[]).await?
     };
     plan.limit_percent = limit_percent;
-    if settings.skip_gdocs && drive.is_google() {
-        plan.google_skipped = count_google_files(engine, drive, &settings.remote_path).await?;
+    if settings.skip_gdocs {
+        for part in drive.parts().filter(Root::has_google) {
+            plan.google_skipped += count_google_files(engine, &part, &settings.remote_path).await?;
+        }
     }
     Ok(plan)
+}
+
+/// The files the parts of a combined drive have in the folder, and how many of those
+/// are on more than one. Each part is asked, so one that does not answer is an error.
+async fn present_files(
+    engine: &Engine,
+    drive: &Root,
+    settings: &Settings,
+) -> Result<(HashSet<String>, u64)> {
+    let client = engine.client()?;
+    let asked: Vec<_> = drive
+        .parts()
+        .map(|part| {
+            let fs = part.sync_fs(&settings.remote_path, settings.skip_gdocs);
+            tokio::spawn(list_files(client.clone(), fs))
+        })
+        .collect();
+    let mut present = HashSet::new();
+    let mut repeated = 0;
+    for answer in asked {
+        let files = answer
+            .await
+            .map_err(|error| Error::Rclone(error.to_string()))??;
+        for file in files {
+            if !present.insert(file.path) {
+                repeated += 1;
+            }
+        }
+    }
+    Ok((present, repeated))
+}
+
+/// rclone leaves a drive out of the comparison when it does not answer, as long as
+/// another one does. Its files then look new to one side and removed on the other.
+fn expect_all_seen(plan: &Plan, present: &HashSet<String>, mode: Mode) -> Result<()> {
+    let telling = match mode {
+        Mode::OneWayUp => Action::Add,
+        Mode::OneWayDown | Mode::TwoWay => Action::Trash,
+    };
+    let overlooked = plan
+        .changes
+        .iter()
+        .any(|change| change.action == telling && present.contains(&change.path));
+    if overlooked {
+        return Err(Error::Invalid(
+            "One of the combined drives stopped answering during the comparison, so nothing \
+             was changed. Try again in a moment."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// rclone would sync a path that names a file, or pick one of two folders with the
@@ -206,17 +266,26 @@ async fn check_drive_folder(engine: &Engine, drive: &Root, settings: &Settings) 
         return Ok(());
     }
     let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let entries = match engine.client()?.list(drive.fs(), parent).await {
-        Ok(entries) => entries,
-        // An upload creates whatever is missing.
-        Err(_) if settings.mode == Mode::OneWayUp => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    let (folders, files): (Vec<_>, Vec<_>) = entries
+    let client = engine.client()?;
+    let mut entries = Vec::new();
+    let mut folders = 0;
+    for part in drive.parts() {
+        match client.list(&part.fs(), parent).await {
+            Ok(here) => {
+                // One on each drive is fine, as those are merged.
+                let same = |entry: &&Entry| entry.is_dir && entry.name == name;
+                folders = folders.max(here.iter().filter(same).count());
+                entries.extend(here);
+            }
+            Err(error) if problem::is_missing_folder(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let files = entries
         .iter()
-        .filter(|entry| entry.name == name)
-        .partition(|entry| entry.is_dir);
-    let reason = match (folders.len(), files.len()) {
+        .filter(|entry| !entry.is_dir && entry.name == name)
+        .count();
+    let reason = match (folders, files) {
         (1, _) => return Ok(()),
         (0, 0) => match look_alike(&entries, name) {
             Some(other) => format!(
@@ -231,8 +300,8 @@ async fn check_drive_folder(engine: &Engine, drive: &Root, settings: &Settings) 
         },
         (0, _) => format!("/{path} in the drive is a file. Choose a folder."),
         _ => format!(
-            "Several folders in the drive are called {name}. Rename them on \
-             drive.google.com first, so Binbo cannot pick the wrong one."
+            "Several folders in the drive are called {name}. Rename them on the service's \
+             website first, so Binbo cannot pick the wrong one."
         ),
     };
     Err(Error::Invalid(reason))
@@ -395,35 +464,10 @@ fn parse(combined: &str, log: Log) -> Result<Plan> {
     Ok(plan)
 }
 
-/// Google Docs, Sheets and Slides report no size. A folder that does not exist yet
-/// holds none.
+/// Google Docs, Sheets and Slides report no size.
 async fn count_google_files(engine: &Engine, drive: &Root, path: &str) -> Result<u64> {
-    let client = engine.client()?;
-    let job = client
-        .start_job(
-            "operations/list",
-            json!({
-                "fs": drive.fs(),
-                "remote": path,
-                "opt": { "recurse": true, "filesOnly": true },
-                "_config": { "UseListR": true },
-            }),
-        )
-        .await?;
-    loop {
-        let status: Value = client.call("job/status", json!({ "jobid": job })).await?;
-        if status["finished"] == true {
-            let error = status["error"].as_str().unwrap_or_default();
-            if status["success"] != true && !error.contains("directory not found") {
-                return Err(Error::Rclone(error.to_owned()));
-            }
-            let files = status["output"]["list"].as_array();
-            return Ok(files.map_or(0, |files| {
-                files.iter().filter(|file| file["Size"] == -1).count() as u64
-            }));
-        }
-        sleep(Duration::from_millis(300)).await;
-    }
+    let files = list_files(engine.client()?, drive.sync_fs(path, false)).await?;
+    Ok(files.iter().filter(|file| file.size == -1).count() as u64)
 }
 
 #[cfg(test)]
@@ -486,6 +530,18 @@ mod tests {
         assert_eq!(plan.destination_files, 3);
         assert_eq!(plan.extra_folders, ["old"]);
         assert_eq!(plan.shared_names, 1);
+    }
+
+    #[test]
+    fn notices_a_drive_that_was_left_out() {
+        let present = HashSet::from(["0".to_owned()]);
+        let mut plan = plan(1, 10);
+        assert!(expect_all_seen(&plan, &present, Mode::OneWayDown).is_err());
+        assert!(expect_all_seen(&plan, &HashSet::new(), Mode::OneWayDown).is_ok());
+        // An up-sync may well remove a file that is there.
+        assert!(expect_all_seen(&plan, &present, Mode::OneWayUp).is_ok());
+        plan.changes[0].action = Action::Add;
+        assert!(expect_all_seen(&plan, &present, Mode::OneWayUp).is_err());
     }
 
     #[test]

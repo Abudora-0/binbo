@@ -8,6 +8,7 @@ import {
 } from "../../api/rclone";
 import { Chips } from "../../components/Chips";
 import { Dialog } from "../../components/Dialog";
+import { isCombined } from "../../drives";
 
 interface StripProps {
   drive: MountedDrive;
@@ -25,7 +26,6 @@ export function MountStrip({ drive, busy, onOpen, onRetry, onChoose, onUnmount }
     return (
       <div className="mount-strip" role="status">
         <span className="pill">Mounted as {drive.letter}:</span>
-        <span className="muted">Files you delete there go to the Drive trash.</span>
         <div className="toolbar">
           <button onClick={onOpen} disabled={busy}>Open</button>
           <button onClick={onUnmount} disabled={busy}>Unmount</button>
@@ -61,11 +61,8 @@ export function MountDialog({ account, status, onMounted, onClose }: DialogProps
   if (!status.available) {
     return (
       <Dialog title="WinFsp is needed" submitLabel="Open download page" onSubmit={openMountHelperPage} onClose={onClose}>
-        <p>
-          Mounting shows a drive as a letter in File Explorer, without copying files to your PC. It needs a free helper
-          called WinFsp.
-        </p>
-        <p className="muted">Once it is installed, come back here and choose Mount again.</p>
+        <p>A free helper that lets Binbo show a drive as a letter in File Explorer.</p>
+        <p className="muted">Install it, then choose Mount again.</p>
       </Dialog>
     );
   }
@@ -81,10 +78,6 @@ export function MountDialog({ account, status, onMounted, onClose }: DialogProps
       }}
       onClose={onClose}
     >
-      <p>
-        The drive appears in File Explorer under the letter you choose. Binbo mounts it again each time it starts, until
-        you unmount it.
-      </p>
       {freeLetters.length > 0 ? (
         <Chips
           label="Drive letter"
@@ -95,9 +88,12 @@ export function MountDialog({ account, status, onMounted, onClose }: DialogProps
       ) : (
         <p className="error">Every drive letter is in use.</p>
       )}
-      <p className="muted">
-        Files you delete there go to the Drive trash. Google Docs, Sheets and Slides do not appear.
-      </p>
+      <ul className="ticks muted">
+        <li>Shows in File Explorer each time Binbo starts</li>
+        <li>Deleted files go to the trash of the drive</li>
+        <li>Google Docs, Sheets and Slides do not appear</li>
+        {isCombined(account) && <li>If one drive does not answer, its files are missing there without a warning</li>}
+      </ul>
     </Dialog>
   );
 }

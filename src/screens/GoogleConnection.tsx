@@ -45,7 +45,7 @@ export function GoogleConnection({ client, onSaved, status, id, style }: Props) 
         </div>
       </div>
       <p className="muted">
-        Binbo signs in with your own Google app. Set it to “In production” so sign-ins do not expire after 7 days.
+        Only for Google Drive. Binbo signs in with a free Google app of your own.
       </p>
 
       {configured && !editing ? (
@@ -71,7 +71,7 @@ export function GoogleConnection({ client, onSaved, status, id, style }: Props) 
             {configured && <button type="button" onClick={() => setEditing(false)}>Cancel</button>}
           </div>
           {configured && (
-            <p className="muted stack">Drives you have added keep the old values until you reconnect them.</p>
+            <p className="muted stack">Reconnect your Google drives after changing this.</p>
           )}
           {error && <p className="error stack" role="alert">{error}</p>}
         </form>

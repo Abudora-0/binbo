@@ -338,6 +338,9 @@ impl Run<'_> {
         let method = if self.settings.mode == Mode::OneWayUp {
             // A second guard: rclone stops if it would remove more than was reviewed.
             config["MaxDelete"] = plan.totals(Action::Trash).files.into();
+            // A temporary copy could land on another of the combined drives than the
+            // file it is meant to replace, which would then stay.
+            config["Inplace"] = self.drive.is_combined().into();
             "sync/sync"
         } else {
             "sync/copy"

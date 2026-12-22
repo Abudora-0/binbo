@@ -2,26 +2,28 @@
 
 use std::{borrow::Cow, ops::Range};
 
+use crate::error::Error;
+
 const HIDDEN: &str = "(hidden)";
 
 /// Google access tokens, refresh tokens and client secrets are recognisable on sight.
 const CREDENTIAL_PREFIXES: [&str; 3] = ["ya29.", "1//", "GOCSPX-"];
 
-const EXPIRED: &str = "The Google sign-in for this drive has expired or was removed. \
+const EXPIRED: &str = "The sign-in for this drive has expired or was removed. \
                        Reconnect it on the Drives screen.";
-const OFFLINE: &str = "Binbo could not reach Google. Check your internet connection.";
+const OFFLINE: &str = "Binbo could not reach the drive. Check your internet connection.";
 
-/// Known causes, by what rclone or Google calls them. The first match wins, so a
+/// Known causes, by what rclone or the service calls them. The first match wins, so a
 /// network failure while renewing a token is not taken for an expired sign-in.
-const CAUSES: [(&[&str], &str); 8] = [
+const CAUSES: &[(&[&str], &str)] = &[
     (
         &["access_denied"],
-        "Google sign-in was not completed. Try again and allow access.",
+        "The sign-in was not completed. Try again and allow access.",
     ),
     (
         &["invalid_client", "unauthorized_client"],
-        "Google rejected the client ID or secret. Check them in Settings, \
-         then reconnect this drive.",
+        "The sign-in was rejected. For a Google drive, check the client ID and secret \
+         in Settings, then reconnect it.",
     ),
     (
         &[
@@ -32,12 +34,26 @@ const CAUSES: [(&[&str], &str); 8] = [
         EXPIRED,
     ),
     (
-        &["storagequotaexceeded", "storage quota has been exceeded"],
-        "This drive is full. Free up space in Google Drive, then try again.",
+        &[
+            "storagequotaexceeded",
+            "storage quota has been exceeded",
+            "storage_limit_exceeded",
+        ],
+        "This drive is full. Free up space in it, then try again.",
     ),
     (
-        &["ratelimitexceeded"],
-        "Google is slowing requests down. Wait a few minutes, then try again.",
+        &["over quota"],
+        "This drive has reached its storage or transfer limit. Free up space, or try \
+         again later.",
+    ),
+    (
+        &["file_size_limit_exceeded"],
+        "This file is larger than Box allows on your plan. A free account takes files \
+         up to 250 MB.",
+    ),
+    (
+        &["ratelimitexceeded", "rate_limit_exceeded"],
+        "The service is slowing requests down. Wait a few minutes, then try again.",
     ),
     (
         &[
@@ -48,7 +64,19 @@ const CAUSES: [(&[&str], &str); 8] = [
         ],
         OFFLINE,
     ),
-    (&["couldn't fetch token", "error 401"], EXPIRED),
+    (
+        &["couldn't login"],
+        "MEGA did not accept the sign-in. Check the email and password, and the code if \
+         you use two-step sign-in. A new account has to be opened once at mega.nz first.",
+    ),
+    (
+        &[
+            "couldn't fetch token",
+            "error 401",
+            "invalid 'access_token' provided",
+        ],
+        EXPIRED,
+    ),
     (
         &["not enough space on the disk", "no space left on device"],
         "There is not enough space on this PC's disk.",
@@ -62,6 +90,11 @@ pub fn explain(message: &str) -> Option<&'static str> {
         .iter()
         .find(|(signs, _)| signs.iter().any(|sign| lower.contains(sign)))
         .map(|(_, explanation)| *explanation)
+}
+
+/// Whether a listing failed only because the folder is not there.
+pub fn is_missing_folder(error: &Error) -> bool {
+    matches!(error, Error::Rclone(message) if message.contains("directory not found"))
 }
 
 /// What to show for a message from the engine.
@@ -178,6 +211,13 @@ mod tests {
         assert_eq!(explain(offline), Some(OFFLINE));
         assert!(explain("googleapi: Error 403: userRateLimitExceeded")
             .is_some_and(|text| text.contains("slowing")));
+        let offline = "couldn't login: Post \"https://g.api.mega.co.nz/cs\": dial tcp: \
+                       lookup g.api.mega.co.nz: no such host";
+        assert_eq!(explain(offline), Some(OFFLINE));
+        assert!(
+            explain("couldn't login: Object (typically, node or user) not found")
+                .is_some_and(|text| text.contains("MEGA"))
+        );
         assert!(explain("There is not enough space on the disk.").is_some());
         assert_eq!(explain("directory not found"), None);
         assert_eq!(describe("directory not found"), "directory not found");

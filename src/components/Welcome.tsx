@@ -1,11 +1,10 @@
 import { useEffect, useRef } from "react";
-import type { Account, GoogleClient, Pair } from "../api/rclone";
+import type { Account, Pair } from "../api/rclone";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import type { Section } from "./Header";
 
 interface Props {
-  client: GoogleClient;
   accounts: Account[];
   pairs: Pair[];
   onGo: (section: Section) => void;
@@ -22,7 +21,7 @@ interface Step {
 }
 
 /** A short first-run walk through setup. Each step ticks itself off once it is done. */
-export function Welcome({ client, accounts, pairs, onGo, onClose }: Props) {
+export function Welcome({ accounts, pairs, onGo, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -33,29 +32,22 @@ export function Welcome({ client, accounts, pairs, onGo, onClose }: Props) {
 
   const steps: Step[] = [
     {
-      title: "Save your own Google app",
-      note: "Binbo signs in with a client ID and secret you create in Google Cloud. Free, about 10 minutes, once.",
-      done: client.clientId !== null && client.hasSecret,
-      go: "drives",
-      action: "Show the steps",
-    },
-    {
-      title: "Add a drive",
-      note: "Sign in to each Google account you want. Each one gets its own color.",
+      title: "Add your drives",
+      note: "Google Drive, MEGA, pCloud and Box",
       done: accounts.length > 0,
       go: "drives",
       action: "Add a drive",
     },
     {
       title: "Pair a folder",
-      note: "Choose a folder on this PC, a folder in Drive, and which way changes go.",
+      note: "One on this PC, one in a drive",
       done: pairs.length > 0,
       go: "sync",
       action: "New pair",
     },
     {
       title: "Review the first sync",
-      note: "Nothing syncs until you have seen a preview of every change. Removed files go to the trash, never gone for good.",
+      note: "See every change before it happens",
       done: pairs.some((pair) => pair.reviewedAt !== null),
       go: "sync",
       action: "Open sync pairs",
@@ -77,7 +69,7 @@ export function Welcome({ client, accounts, pairs, onGo, onClose }: Props) {
         <Logo size={56} />
         <div>
           <h2 id="welcome-title">Welcome to Binbo</h2>
-          <p className="muted">All your Google Drives in one window. Four steps and you are set.</p>
+          <p className="muted">All your cloud drives in one window</p>
         </div>
       </div>
 
@@ -104,7 +96,7 @@ export function Welcome({ client, accounts, pairs, onGo, onClose }: Props) {
       </ol>
 
       <div className="dialog-buttons">
-        <p className="muted welcome-later">You can open this again from Settings, About and help.</p>
+        <p className="muted welcome-later">Also in Settings, under About</p>
         <button onClick={onClose}>{next === -1 ? "Done" : "Close"}</button>
       </div>
     </dialog>

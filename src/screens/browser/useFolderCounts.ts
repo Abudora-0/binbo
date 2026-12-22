@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { listFolder, type Entry } from "../../api/rclone";
 import { joinPath } from "../../files";
 
-// Each count is one Drive request, so only a few run at once and an answer is
+// Each count is a request to the drive, so only a few run at once and an answer is
 // reused for a while, to stay clear of rate limits.
 const PARALLEL = 3;
 const FRESH_MS = 60_000;
@@ -30,7 +30,9 @@ export function useFolderCounts(accountId: number, path: string, entries: Entry[
     async function work() {
       for (let next = queue.shift(); live && next !== undefined; next = queue.shift()) {
         try {
-          const children = await listFolder(accountId, next);
+          const { entries: children, missing } = await listFolder(accountId, next);
+          // Part of a count would only mislead.
+          if (missing.length > 0) continue;
           known.set(`${accountId}:${next}`, { count: children.length, at: Date.now() });
           if (live) setArrived((n) => n + 1);
         } catch {

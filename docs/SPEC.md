@@ -1,9 +1,9 @@
 # Binbo: Build Spec (v1)
 
 ## 1. What Binbo is
-A lightweight, fast, reliable Windows desktop app that manages several Google Drive accounts in one place: browse them, see storage, and keep local folders in step with Drive folders. It is a GUI on top of rclone. It is NOT a new sync engine.
+A lightweight, fast, reliable Windows desktop app that manages several cloud drives in one place (Google Drive, MEGA, pCloud and Box): browse them, see storage, show several as one, and keep local folders in step with folders in them. It is a GUI on top of rclone. It is NOT a new sync engine.
 
-Personal-use project first. Non-goals for v1: collaboration features, Google Docs/Sheets editing or export, non-Google providers, cross-account search, mobile, web version.
+Personal-use project first. Non-goals for v1: collaboration features, Google Docs/Sheets editing or export, cross-account search, mobile, web version.
 
 ## 2. Platforms
 - Windows 10/11 first.
@@ -21,12 +21,14 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - Frontend talks to rclone only through one typed API layer (`src/api/rclone.ts`).
 - Single instance only: a second launch focuses the existing window.
 - If rclone crashes, restart it and surface an error.
-- The user supplies their OWN Google OAuth client ID and secret (Settings), never rclone's shared default.
+- For Google, the user supplies their OWN Google OAuth client ID and secret (Settings), never rclone's shared default.
 - Sign-in runs as a one-off `rclone authorize`, with the client in its environment, and the token it prints is saved through the rc API. Google refuses embedded webviews, so the link opens in the user's own browser: as a small window over Binbo when the default browser can open one (Chrome, Edge, Brave, Vivaldi), otherwise as a normal tab. Closing that window cancels the sign-in. The page shown at the end is Binbo's own (`sign_in_page.html`).
-- Accounts are generic (`provider` field, "gdrive" for now) so other rclone backends can be added later.
+- Accounts have a `provider`: "gdrive", "mega", "pcloud", "box", or "combined". pCloud and Box sign in through rclone's registered app. MEGA has no sign-in page, so its email, password and optional two-step code are typed in Binbo and kept in the encrypted rclone config.
+- A combined drive is a list of member accounts. Browsing and changes ask each member and merge the answers (`combined.rs`), because rclone's `union` does not say which drive holds a file and is silent about one that does not answer. Syncing uses `union`, through a connection string, after checking that every member answers. A mounted combined drive uses it without that check, so a member that goes quiet just disappears from the letter; the mount dialog says so.
 
 ## 5. Data model (SQLite)
-- Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at, email (the Google address, filled in after sign-in)
+- Account: id, display_name, rclone_remote_name, provider, color_slot (0-3, cycles), created_at, email (the address signed in with, filled in after sign-in)
+- CombinedMember: member_id, combined_id. A drive is in one combined drive at most.
 - FolderPair: id, account_id, local_path, remote_path, mode ("one_way_up" | "one_way_down" | "two_way"), skip_gdocs (bool, default true), schedule ("manual" | "hourly" | "daily", default manual), enabled, last_run_at, last_status
 - SyncJob: id, pair_id, started_at, finished_at, status, files_added, files_updated, files_trashed, bytes, error_summary
 - Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct, welcomed, auto_update, start_hidden, tried_update)
@@ -34,13 +36,15 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 ## 6. Safety rules (hard requirements)
 1. One-way is the default. Two-way is opt-in per pair, tagged "Advanced", with a warning, and uses `--resilient`. Check that the bundled rclone version supports the conflict options (copy both and rename one as a conflict copy); if not, say so in the UI.
 2. Every new pair's first sync is a dry run the user must review. Dry runs use `--dry-run`.
-3. Deletions always go to the Drive trash (rclone `--drive-use-trash`, the default). Never permanent delete. Files deleted from the local side by a down-sync go to the Recycle Bin.
+3. Deletions always go to the trash of the drive (for Google, rclone `--drive-use-trash`, the default). Never permanent delete. Files deleted from the local side by a down-sync go to the Recycle Bin.
 4. If a dry run contains any deletions, require confirmation: a checkbox for normal cases.
 5. Mass-delete protection: if deletions exceed the user's limit (10 / 20 / 30% of the pair's files, default 20%), pause and require typing `DELETE <n>`. Also pass rclone's `--max-delete` where supported as a second layer.
 6. Google-native files (Docs, Sheets, Slides) are skipped in sync (`--drive-skip-gdocs`), counted in the summary, and still shown in the browser with "Open in browser".
 7. Never log tokens or secrets. Protect the rclone config (rclone config encryption and/or the OS credential store).
 8. Crash safety: an interrupted sync must resume cleanly and never leave inconsistent state.
-9. Rate limits: back off on Google throttling. Default 8 concurrent transfers, adjustable 1-16.
+9. A combined drive is only changed or synced when every member answers. Otherwise a silent member would look like deleted files.
+10. MEGA and combined drives are one-way only: MEGA keeps no edit times, which two-way sync needs.
+11. Rate limits: back off on Google throttling. Default 8 concurrent transfers, adjustable 1-16.
 
 ## 7. Design system
 
@@ -155,42 +159,46 @@ All screens: a dark navigation bar that stays at the top, with the mark + "binbo
 
 ### 9.1 File browser (main screen)
 - Drive tabs across the top (see Folder tabs). Switching tabs switches the drive.
-- Wherever a drive is named (tabs, folder header, details panel, drive cards, pair routes, New pair), the Google account's address is shown with it. rclone cannot report it, so the backend asks Drive's `about` endpoint with the account's token and keeps the answer in the Account table.
+- Wherever a drive is named (tabs, folder header, details panel, drive cards, pair routes, New pair), the address signed in with is shown with it. rclone cannot report it, so the backend asks the service with the account's token and keeps the answer in the Account table.
+- A combined drive has one tab in place of its members'. Its list has a "Kept in" column with the folder icon and name of the drive holding each file, or just the icons for a folder on several. A member that does not answer is named in a notice above the list.
 - Panel top band in the active drive's color.
-- Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
-- Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not in a synced pair" or "Google-native · skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to Drive trash (yellow-toned).
+- Left column: breadcrumb (`Drive / Folder`), Upload (primary) and New folder buttons, Young Serif folder title with accent bar, then a table: file-type icon, name (clickable), size (right-aligned, tabular numbers), changed. The headings sort, folders always first, and a field above filters by name. Folders show an item count instead of a size. The highlighted row has a tinted background and 10px radius.
+- Right column (min 280px): a dashed "Selected" card with name, a type pill, size, changed, location, and sync status ("Synced with <local path>" or "Not synced" or "Skipped by sync"). Below it: Download (primary), Rename, Move to…, Move to trash (yellow-toned).
 - Google-native files: no Download, an "Open in browser" button instead.
 - Preview: double-click, Enter or the Preview button shows images, PDFs, video, audio and text in a dialog, with arrows to the next file. Bytes come through a `preview` URL scheme handled by the backend, which reads from rclone's own file server (`--rc-serve`), so the RC port and password never reach the webview. HTML and SVG are never served. Images up to 40 MB, PDFs up to 60 MB; video and audio stream. A file that shares its name with another in the folder cannot be asked for by path, so its bytes come from the Drive API by file ID.
-- Shared names in every action: rclone addresses items by path, so for an item whose name is shared the browser sends its Drive ID. Rename, Move and Move to Drive trash then go through the Drive API (`files.update`, trash sets `trashed`, so it still lands in the Drive trash), followed by `fscache/clear` so rclone's cached path-to-ID map is not stale. A download uses rclone's `backend copyid`. A shared-name folder has to be renamed before it can be downloaded.
+- Shared names in every action: rclone addresses items by path, so for an item whose name is shared the browser sends its Drive ID. Rename, Move and Move to trash then go through the Drive API (`files.update`, trash sets `trashed`, so it still lands in the Drive trash), followed by `fscache/clear` so rclone's cached path-to-ID map is not stale. A download uses rclone's `backend copyid`. A shared-name folder has to be renamed before it can be downloaded.
 - No scrollbars are drawn anywhere.
-- Footer note under the list: item count and a hint that Google-native files open in the browser.
-- v1: actions apply to one highlighted file. Multi-select with bulk actions comes later. Moving between accounts is v1.x.
+- Footer note under the list: item count.
+- Selecting: a checkbox on each row, one in the heading and a Select all button, both over all pages of what the filter shows. A click picks one row, Ctrl+click adds one, Shift+click or Shift+arrow a range. Ctrl+A picks all, Esc none. Changing the filter clears the selection.
+- With several picked, the right column shows how many, their size and drives, and offers Download, Move to… and Move to trash. Changes carry on past an item that fails and can be stopped; the dialog then stays open on what is left. Downloads go into a chosen folder through the transfer queue, each under a name nothing there has.
+- A folder of a combined drive that holds a file with the same path on two drives is not downloaded whole, as the copy has room for one of them. Going down, a sync takes one and the review says how many there are.
+- Moving between accounts is v1.x.
 
 ### 9.2 New folder pair
 Four numbered cards (numbers in accent color, Young Serif):
 1. **Which drive?** One button per account: folder icon in the drive color, name, "X GB free". Selected = 2px accent border + tinted fill.
 2. **Which folders?** Two labeled inputs ("On this PC" and "In <drive>") each with a Browse button.
-3. **Which direction?** Three cards: One-way up (tag "Default"), One-way down (tag "Safe"), Two-way (tag "Advanced"). Each shows two small folder icons joined by an arrow (up →, down ←, two-way ↔). Folder colors alternate between the three drive colors across the cards. Choosing Two-way shows a warning note.
-4. **Options:** switch "Skip Google Docs, Sheets and Slides" (on by default); "Ask before deleting anything" (locked, "Always on"); "When to check for changes" chips: Manual only (default) / Every hour / Every day.
+3. **Which direction?** Three cards: One-way up (tag "Default"), One-way down (tag "Safe"), Two-way (tag "Advanced"). Each shows two small folder icons joined by an arrow (up →, down ←, two-way ↔). Folder colors alternate between the three drive colors across the cards. Two-way is off for MEGA and combined drives. A drive with MEGA in it shows a note that edits are noticed by size only.
+4. **Options:** switch "Skip Google Docs, Sheets and Slides" (on by default, only with Google in the drive); "Ask before removing anything" (locked, "Always on"); "Check for changes" chips: Manual only (default) / Every hour / Every day.
 
-Right column: an "In plain words" card with a Young Serif sentence built from the choices (e.g. "Documents\Thesis on this PC is sent up to University /Thesis."), a one-line consequence note, and a short summary of drive, Docs/Sheets handling and schedule. Under it: **Preview changes** (primary), **Save without syncing**, and the note "Nothing syncs until you have reviewed the dry run."
+Right column: an "In plain words" card with a Young Serif sentence built from the choices (e.g. "Documents\Thesis on this PC is sent up to University /Thesis."), and short label and value lines for what happens to removed and edited files, Docs/Sheets handling and schedule. Under it: **Preview changes** (primary), **Save without syncing**, and the note "Nothing syncs before your review".
 
 ### 9.3 Dry-run preview
 - Breadcrumb `Sync pairs / <local path> / Review`, eyebrow "Dry run · nothing has changed yet", title "Review before syncing".
 - Pair strip: this-PC path, direction pill, drive path, file count.
-- Three summary tiles with a 5px colored top edge: To add (green), To update (blue), To move to Drive trash (yellow), each with a big count and "files · size".
-- Mass-delete state: when deletions exceed the limit, the trash tile gets a thicker yellow border and a banner (role=alert) reads: "Sync paused by the safety check. N of M files in this pair would be removed from the drive. That is X%, above the 20% limit. This usually means the local folder moved, was emptied, or is on a drive that is not connected. Check <path> before you go on."
-- "What will change": filter chips (All / Add / Update / Trash with counts), then rows: file-type icon, name, a detail line ("New on this PC", "Newer on this PC", "Missing on this PC · goes to Drive trash"), an action pill, and a size. Footer note "Showing X of Y changes."
+- Three summary tiles with a 5px colored top edge: To add (green), To update (blue), To move to cloud trash (yellow), each with a big count and "files · size".
+- Mass-delete state: when deletions exceed the limit, the trash tile gets a thicker yellow border and a banner (role=alert) reads: "Sync paused by the safety check. N of M files would be removed from the drive. That is X%, above your 20% limit. Was the folder on this PC moved or emptied? Check <path> before you go on."
+- "What will change": filter chips (All / Add / Update / Trash with counts), then rows: file-type icon, name, a detail line ("New on this PC", "Newer on this PC", "Missing on this PC · goes to cloud trash"), an action pill, and a size. Footer note "Showing X of Y changes."
 - Confirm bar:
-  - Normal case with deletions: checkbox "I understand N files will move to the Drive trash. I can restore them from there for 30 days." (verify the 30-day figure against Google's current policy.) The sync button stays disabled until it is ticked.
+  - Normal case with deletions: checkbox "I understand N files will move to the cloud trash." How long it keeps them differs by service, so only the Google trash dialog says 30 days. The sync button stays disabled until it is ticked.
   - Mass-delete case: input requiring `DELETE <n>` (case-insensitive) before the sync button enables.
   - Buttons: Cancel, Back to pair settings, **Sync N changes** (primary, disabled until confirmed).
 
 ### 9.4 Settings
 Left nav (small colored squares are section markers, not folders, and stay as squares), cards with a colored top edge:
-- **Setup checklist:** what a new PC needs, each marked Ready, Needed or Optional: Windows with WebView2, the bundled rclone, the user's own Google app, a connected account, and WinFsp for mounting.
-- **Google connection:** Client ID, Client secret (password field), a "Connected" pill, and the note that the Google app should be set to "In production" so sign-ins do not expire after 7 days. A collapsible step-by-step guide to creating the client, open until one is saved, with buttons for the Google Cloud pages. The same card comes first on the Drives screen until a client is saved.
-- **Safety:** mass-delete limit chips (10% / 20% / 30%, default 20%); "Dry run before the first sync" and "Deleted files go to the Drive trash" shown as "Always on".
+- **Setup checklist:** what a new PC needs, each marked Ready, Needed or Optional: Windows with WebView2, the bundled rclone, a connected account, the user's own Google app (optional without a Google drive), and WinFsp for mounting.
+- **Google connection:** Client ID, Client secret (password field), and a "Connected" pill. A collapsible step-by-step guide to creating the client, open until one is saved, with buttons for the Google Cloud pages. The same card shows on the Drives screen while Google is the chosen service, until a client is saved.
+- **Safety:** mass-delete limit chips (10% / 20% / 30%, default 20%); "Dry run before the first sync" and "Removed files go to the trash, never for good" shown as "Always on".
 - **Speed and limits:** files at the same time (stepper 1-16, default 8); upload speed limit chips (No limit, 1, 5, 10 MB/s).
 - **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).
 - **Mounting drives:** WinFsp status box. Installed = green box with a note. Missing = yellow box, a note that everything else works without it, and a button that opens the WinFsp download page. Detect WinFsp at startup.
@@ -199,7 +207,7 @@ Left nav (small colored squares are section markers, not folders, and stay as sq
 
 ### 9.5 Tray menu
 A popup above the taskbar tray icon:
-- Header with the mark, "binbo", a status line ("Syncing 1 pair · last checked 2 minutes ago" or "Paused · nothing will sync until you resume"), and a 5px top edge (blue when syncing, grey when paused).
+- Header with the mark, "binbo", a status line ("Syncing 1 pair · last checked 2 minutes ago" or "Paused"), and a 5px top edge (blue when syncing, grey when paused).
 - **Drives:** a 2-column grid of equal cells. Each cell has the drive's folder icon on the left, with the name and "X GB free" stacked beside it. More drives continue the grid onto new rows.
 - **Folder pairs:** each row has the local path, a status (In step, Syncing 63%, Review, Paused) and "<drive> · direction". A syncing pair shows a 5px progress bar.
 - **Sync all** (primary) and **Pause all / Resume**. Pausing changes the status line and the tray icon.
@@ -207,17 +215,26 @@ A popup above the taskbar tray icon:
 - **Tray icon states**, which differ by badge shape as well as color: in step (no badge), syncing (blue badge, up arrow), needs your review (yellow badge, exclamation mark), problem (red badge, cross), paused (grey badge, two bars).
 
 ### 9.6 First-run guide
-A dialog over the main window the first time Binbo opens, until it is closed once (the `welcomed` setting). Four steps, each ticked off from the real state: save your own Google app, add a drive, pair a folder, review the first sync. Only the next step has a button, which goes to the screen where it is done. It can be opened again from About and help.
+A dialog over the main window the first time Binbo opens, until it is closed once (the `welcomed` setting). Three steps, each ticked off from the real state: add a drive, pair a folder, review the first sync. Only the next step has a button, which goes to the screen where it is done. It can be opened again from About and help.
 
-### 9.7 Updates
+### 9.7 Drives
+- One card per drive: name, address, a pill with the service, free space, a storage bar, and Browse files, Rename, Reconnect, Remove.
+- A combined drive has a card across the full width, before the others. Its bar has a piece per member, in that drive's color and as wide as the drive is large. In place of Reconnect and Remove it has Choose drives and Separate.
+- "Show as one drive" appears once two drives are free to combine.
+- Add a drive: pick a service (each shows its free plan), name it, sign in.
+
+### 9.8 Wording
+Labels before sentences: a pill, a value or an icon where one will do. A sentence is for what the user could regret not knowing.
+
+### 9.9 Updates
 Tauri's updater, reading `latest.json` from the latest GitHub release. The installer is signed and the signature is checked before it runs. Binbo looks when it starts and every 24 hours.
 - **Ask me:** a dialog with Later and Update now, once per version while Binbo is open, and a Windows notification if the window is hidden.
 - **Update by itself:** installs when no sync, transfer or sign-in is running, and only just after starting or while the window is hidden. A Binbo that was hidden in the tray comes back hidden. It asks instead if a drive is mounted, or if that version was already tried and did not take.
 - rclone is stopped before the installer runs, since the installer replaces it.
 
 ## 10. Features by phase
-**v1 (build now):** everything in section 9; account add/remove via rclone OAuth; per-drive storage and a combined free-space total; file browser actions; folder pairs with dry run; one-way and opt-in two-way; sync progress, history and cancel; tray and background sync; mounting with WinFsp detection; autostart.
-**v1.x (do not build yet, do not block):** cross-account search (SQLite FTS5 index from `rclone lsjson -R`), duplicate finder using Drive hashes, move/copy between accounts, storage balancer, ignore rules, trash and recovery view, multi-select with bulk actions, other rclone providers.
+**v1 (build now):** everything in section 9; account add/remove; per-drive storage and a combined free-space total; file browser actions; folder pairs with dry run; one-way and opt-in two-way; sync progress, history and cancel; tray and background sync; mounting with WinFsp detection; autostart.
+**v1.x (do not build yet, do not block):** cross-account search (SQLite FTS5 index from `rclone lsjson -R`), duplicate finder using Drive hashes, move/copy between accounts, storage balancer, ignore rules, trash and recovery view, more rclone providers.
 
 ## 11. Performance targets
 - Idle RAM (app + rclone) under about 100 MB with 3 accounts connected.

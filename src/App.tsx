@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   googleClient,
   listAccounts,
@@ -14,7 +14,9 @@ import { EngineNotice } from "./components/EngineNotice";
 import { Header, type Section } from "./components/Header";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { Welcome } from "./components/Welcome";
+import { shareFiles, topLevel } from "./drives";
 import { Browser } from "./screens/browser/Browser";
+import { forgetCounts } from "./screens/browser/useFolderCounts";
 import { DrivesScreen } from "./screens/DrivesScreen";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
 import { SyncScreen } from "./screens/sync/SyncScreen";
@@ -52,8 +54,12 @@ export function App() {
 
   const { storage, problems, refresh } = useStorage(accounts ?? [], ready);
   const signIn = useSignIn();
+  const known = useRef(NONE);
+  known.current = accounts ?? NONE;
   const changed = useCallback(
     (accountId: number) => {
+      // The same folder can be counted under a combined drive and under its parts.
+      known.current.forEach((account) => forgetCounts(account.id));
       setRevision((n) => n + 1);
       refresh(accountId);
     },
@@ -83,8 +89,14 @@ export function App() {
   useEffect(load, [load]);
   useEmails(accounts ?? NONE, ready, loadAccounts);
 
-  const active = accounts?.find((account) => account.id === activeId) ?? accounts?.[0];
+  const active = accounts?.find((account) => account.id === activeId) ?? topLevel(accounts ?? NONE)[0];
   const shown: Section = active || section === "settings" ? section : "drives";
+
+  const place = active && shown === "files" ? `${active.id}:${paths[active.id] ?? ""}` : shown;
+  // A new screen starts at its top, wherever the last one was scrolled to.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [place, syncVisit]);
 
   const openDrive = (id: number) => {
     setActiveId(id);
@@ -162,7 +174,6 @@ export function App() {
             onAdded={added}
             onReconnected={reconnected}
             onOpen={openDrive}
-            onOpenSetup={() => openSection("settings")}
           />
         )}
 
@@ -187,7 +198,7 @@ export function App() {
             onChange={(changes) => void settings.change(changes)}
             client={client}
             connected={accounts.some((account) => typeof storage[account.id] === "object")}
-            drives={accounts.length}
+            drives={accounts}
             onOpenDrives={() => openSection("drives")}
             onClientSaved={loadClient}
             engine={engine}
@@ -210,14 +221,18 @@ export function App() {
             {ready ? (
               <Browser
                 // A fresh screen per folder, so a selection never carries over.
-                key={`${active.id}:${paths[active.id] ?? ""}`}
+                key={place}
                 account={active}
                 accounts={accounts}
                 free={freeText(storage[active.id])}
                 path={paths[active.id] ?? ""}
                 revision={revision}
                 transfers={transfers}
-                pairs={sync.pairs?.filter((pair) => pair.accountId === active.id) ?? []}
+                pairs={
+                  sync.pairs?.filter((pair) =>
+                    accounts.some((account) => account.id === pair.accountId && shareFiles(account, active)),
+                  ) ?? []
+                }
                 mounts={mounts}
                 takeFocus={movedFolder.current}
                 onNavigate={(path) => {
@@ -236,7 +251,6 @@ export function App() {
       </main>
       {showWelcome && accounts && client && (
         <Welcome
-          client={client}
           accounts={accounts}
           pairs={sync.pairs ?? []}
           onGo={(next) => {

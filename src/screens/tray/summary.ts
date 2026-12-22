@@ -1,17 +1,17 @@
 // The words the tray popup uses for pairs and for Binbo as a whole.
 import type { Account, Pair } from "../../api/rclone";
 import { formatChanged, plural } from "../../format";
-import { MODE_LABELS, OUTCOMES, percentDone } from "../sync/labels";
+import { lower, MODE_LABELS, OUTCOMES, percentDone } from "../sync/labels";
 
 export function statusLine(pairs: Pair[], paused: boolean, engineFailed: boolean): string {
   if (engineFailed) return "The sync engine is not running";
-  if (paused) return "Paused · nothing will sync until you resume";
+  if (paused) return "Paused";
   const state = overall(pairs);
   // The same format sorts as text.
   const latest = pairs.map((pair) => pair.lastRunAt ?? "").sort().at(-1);
   if (!latest) return state;
   const when = formatChanged(latest);
-  return `${state} · last checked ${when === "Now" ? "just now" : when.replace(/^(Today|Yesterday)$/, (day) => day.toLowerCase())}`;
+  return `${state} · last checked ${lower(when)}`;
 }
 
 /** The most pressing thing about the pairs. "All in step" only when every one is. */

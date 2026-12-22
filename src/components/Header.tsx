@@ -1,4 +1,5 @@
 import type { Account, Pair } from "../api/rclone";
+import { isCombined } from "../drives";
 import { formatSize, plural } from "../format";
 import type { Theme } from "../theme";
 import { freeText, usedPercent, type StorageMap } from "../useStorage";
@@ -49,7 +50,12 @@ export function Header({ theme, onToggleTheme, section, onSection, accounts, sto
         </nav>
         <div className="navbar-end">
           {accounts.length > 0 && (
-            <TotalSpace accounts={accounts} storage={storage} onOpen={() => onSection("drives")} />
+            <TotalSpace
+              // A combined drive has no space of its own.
+              accounts={accounts.filter((account) => !isCombined(account))}
+              storage={storage}
+              onOpen={() => onSection("drives")}
+            />
           )}
           <button
             className="theme-toggle"

@@ -9,11 +9,13 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::time::{sleep, Duration};
 
 use crate::{
     error::{Error, Result},
     google::Change,
-    platform, problem,
+    problem,
+    provider::Provider,
     rclone::client::{Client, Entry},
 };
 
@@ -23,60 +25,140 @@ const MAX_NAME_LENGTH: usize = 255;
 /// How much of a text file a preview shows.
 pub const TEXT_PREVIEW: u64 = 256 * 1024;
 
-/// The rclone filesystems used to reach one drive.
-#[derive(Clone)]
+/// Removals go to the trash rather than for good.
+const TRASH: &str = "use_trash=true";
+/// Leaves Google-native files out, which have no file to copy.
+const SKIP_NATIVE: &str = "skip_gdocs=true";
+/// Hitting Google's daily upload limit stops the run. The shorter pacer sleep keeps
+/// thousands of small files from queuing behind rclone's own 100 ms gap between
+/// calls; rclone still backs off if Google pushes back.
+const SYNC: &str = "use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200";
+
+/// One place files are kept: an account with a service, or a local folder.
+#[derive(Debug, Clone)]
+struct Place {
+    /// Absent for a local folder standing in for a drive.
+    provider: Option<Provider>,
+    /// The rclone remote, or the folder.
+    name: String,
+}
+
+impl Place {
+    /// `google` holds options only Google Drive has. The other services send what is
+    /// removed to their own trash without being asked.
+    fn fs(&self, google: &str) -> String {
+        match self.provider {
+            None => self.name.clone(),
+            Some(Provider::Google) if !google.is_empty() => format!("{},{google}:", self.name),
+            Some(_) => format!("{}:", self.name),
+        }
+    }
+
+    fn is(&self, provider: Provider) -> bool {
+        self.provider == Some(provider)
+    }
+}
+
+/// The rclone filesystems used to reach one drive, or several shown as one.
+#[derive(Debug, Clone)]
 pub struct Root {
-    /// The rclone remote, absent for a local folder standing in for a drive.
-    remote: Option<String>,
-    fs: String,
-    /// Used for every removal, so nothing is ever deleted permanently.
-    trash_fs: String,
-    /// Used for folder downloads, which leave Google-native files out.
-    download_fs: String,
+    places: Vec<Place>,
 }
 
 impl Root {
-    pub fn google(remote: &str) -> Self {
+    pub fn cloud(provider: Provider, remote: &str) -> Self {
         Self {
-            remote: Some(remote.to_owned()),
-            fs: format!("{remote}:"),
-            trash_fs: format!("{remote},use_trash=true:"),
-            download_fs: format!("{remote},skip_gdocs=true:"),
+            places: vec![Place {
+                provider: Some(provider),
+                name: remote.to_owned(),
+            }],
         }
     }
 
     /// A plain folder standing in for a drive, for tests.
     pub fn local(folder: &Path) -> Self {
-        let fs = folder.display().to_string();
         Self {
-            remote: None,
-            trash_fs: fs.clone(),
-            download_fs: fs.clone(),
-            fs,
+            places: vec![Place {
+                provider: None,
+                name: folder.display().to_string(),
+            }],
         }
     }
 
-    /// One folder of the drive as the source or destination of a sync. Removals go
-    /// to the trash, and hitting Google's daily upload limit stops the run. The
-    /// shorter pacer sleep keeps thousands of small files from queuing behind
-    /// rclone's own 100 ms gap between calls; rclone still backs off if Google pushes back.
-    pub fn sync_fs(&self, path: &str, skip_gdocs: bool) -> String {
-        let Some(remote) = &self.remote else {
-            return join_fs(&self.fs, path);
-        };
-        let skip = if skip_gdocs { ",skip_gdocs=true" } else { "" };
+    /// Several drives as one. A new file goes to whichever has the most free space.
+    pub fn combined(parts: impl IntoIterator<Item = Root>) -> Self {
+        Self {
+            places: parts.into_iter().flat_map(|part| part.places).collect(),
+        }
+    }
+
+    /// Each drive on its own.
+    pub fn parts(&self) -> impl Iterator<Item = Root> + '_ {
+        self.places.iter().map(|place| Root {
+            places: vec![place.clone()],
+        })
+    }
+
+    pub fn is_combined(&self) -> bool {
+        self.places.len() > 1
+    }
+
+    fn assemble(&self, google: &str, path: &str) -> String {
+        if let [place] = self.places.as_slice() {
+            return join_fs(&place.fs(google), path);
+        }
+        let parts: Vec<String> = self
+            .places
+            .iter()
+            .map(|place| format!("\"{}\"", place.fs(google)))
+            .collect();
         format!(
-            "{remote},use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200{skip}:{path}"
+            ":union,create_policy=mfs,upstreams='{}':{path}",
+            parts.join(" ")
         )
     }
 
-    /// The whole drive, Google-native files included.
-    pub fn fs(&self) -> &str {
-        &self.fs
+    /// One folder of the drive as the source or destination of a sync.
+    pub fn sync_fs(&self, path: &str, skip_gdocs: bool) -> String {
+        if skip_gdocs {
+            self.assemble(&format!("{SYNC},{SKIP_NATIVE}"), path)
+        } else {
+            self.assemble(SYNC, path)
+        }
     }
 
-    pub fn is_google(&self) -> bool {
-        self.remote.is_some()
+    /// The whole drive, Google-native files included.
+    pub fn fs(&self) -> String {
+        self.assemble("", "")
+    }
+
+    /// Used for every removal, so nothing is ever deleted permanently.
+    fn trash_fs(&self) -> String {
+        self.assemble(TRASH, "")
+    }
+
+    /// The largest file every part of it takes, if there is a limit.
+    pub fn file_limit(&self) -> Option<u64> {
+        self.places
+            .iter()
+            .filter_map(|place| place.provider?.file_limit())
+            .min()
+    }
+
+    pub fn has_google(&self) -> bool {
+        self.places.iter().any(|place| place.is(Provider::Google))
+    }
+
+    /// Two-way sync needs to know when a file last changed, which MEGA does not keep.
+    /// With several drives, one that is silent for a moment would look like removals.
+    pub fn supports_two_way(&self) -> bool {
+        !self.is_combined() && !self.places.iter().any(|place| place.is(Provider::Mega))
+    }
+
+    /// rclone writes to pCloud under a temporary name first. Across several pCloud
+    /// drives that name can land on another one, which leaves the old copy behind.
+    pub fn supports_mounting(&self) -> bool {
+        !self.is_combined() || !self.places.iter().all(|place| place.is(Provider::Pcloud))
     }
 }
 
@@ -88,13 +170,16 @@ pub struct Item {
     pub parent: String,
     pub name: String,
     pub is_dir: bool,
-    /// The Drive id, sent when another item in the folder has the same name.
+    /// The Google id, sent when another item in the folder has the same name.
     #[serde(default)]
     pub id: Option<String>,
+    /// The drives that hold it, sent when several are shown as one.
+    #[serde(default)]
+    pub drives: Vec<i64>,
 }
 
 impl Item {
-    fn path(&self) -> String {
+    pub(crate) fn path(&self) -> String {
         join(&self.parent, &self.name)
     }
 }
@@ -133,12 +218,59 @@ pub struct Storage {
 
 pub async fn storage(client: &Client, root: &Root) -> Result<Storage> {
     client
-        .call("operations/about", json!({ "fs": root.fs }))
+        .call("operations/about", json!({ "fs": root.fs() }))
         .await
 }
 
 pub async fn list(client: &Client, root: &Root, path: &str) -> Result<Vec<Entry>> {
-    client.list(&root.fs, path).await
+    client.list(&root.fs(), path).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct ListedFile {
+    pub path: String,
+    pub size: i64,
+}
+
+/// Every file below a folder. One that does not exist yet holds none.
+pub(crate) async fn list_files(client: Client, fs: String) -> Result<Vec<ListedFile>> {
+    let job = client
+        .start_job(
+            "operations/list",
+            json!({
+                "fs": fs,
+                "remote": "",
+                "opt": { "recurse": true, "filesOnly": true, "noModTime": true },
+                "_config": { "UseListR": true },
+            }),
+        )
+        .await;
+    let job = match job {
+        Err(error) if problem::is_missing_folder(&error) => return Ok(Vec::new()),
+        job => job?,
+    };
+    loop {
+        let mut status: Value = client.call("job/status", json!({ "jobid": job })).await?;
+        if status["finished"] != true {
+            sleep(Duration::from_millis(300)).await;
+            continue;
+        }
+        if status["success"] != true {
+            let reason = status["error"].as_str().unwrap_or_default();
+            let error = Error::Rclone(reason.to_owned());
+            return if problem::is_missing_folder(&error) {
+                Ok(Vec::new())
+            } else {
+                Err(error)
+            };
+        }
+        // Nothing at all to list comes back as null.
+        let files: Option<Vec<ListedFile>> =
+            serde_json::from_value(status["output"]["list"].take())
+                .map_err(|error| Error::Rclone(format!("could not read a listing: {error}")))?;
+        return Ok(files.unwrap_or_default());
+    }
 }
 
 /// Part of one file's contents, without saving it anywhere.
@@ -149,7 +281,7 @@ pub async fn read(
     start: u64,
     limit: u64,
 ) -> Result<Part> {
-    client.read(&root.fs, path, start, limit).await
+    client.read(&root.fs(), path, start, limit).await
 }
 
 #[derive(Debug, Serialize)]
@@ -177,10 +309,15 @@ pub fn as_text(part: Part) -> Result<TextPreview> {
 pub async fn create_folder(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
     let name = validate_name(name)?;
     expect_free(client, root, parent, name).await?;
+    make_folder(client, root, &join(parent, name)).await
+}
+
+/// Makes a folder and whatever is missing above it. Fine if it is already there.
+pub async fn make_folder(client: &Client, root: &Root, path: &str) -> Result<()> {
     run(
         client,
         "operations/mkdir",
-        json!({ "fs": root.fs, "remote": join(parent, name) }),
+        json!({ "fs": root.fs(), "remote": path }),
     )
     .await
 }
@@ -241,8 +378,8 @@ async fn relocate(
             client,
             "sync/move",
             json!({
-                "srcFs": join_fs(&root.fs, &from),
-                "dstFs": join_fs(&root.fs, &to),
+                "srcFs": root.assemble("", &from),
+                "dstFs": root.assemble("", &to),
                 "createEmptySrcDirs": true,
                 "deleteEmptySrcDirs": true,
             }),
@@ -252,7 +389,7 @@ async fn relocate(
         run(
             client,
             "operations/movefile",
-            json!({ "srcFs": root.fs, "srcRemote": from, "dstFs": root.fs, "dstRemote": to }),
+            json!({ "srcFs": root.fs(), "srcRemote": from, "dstFs": root.fs(), "dstRemote": to }),
         )
         .await
     }
@@ -276,14 +413,20 @@ pub async fn trash(client: &Client, root: &Root, item: &Item) -> Result<Option<I
     run(
         client,
         method,
-        json!({ "fs": root.trash_fs, "remote": item.path() }),
+        json!({ "fs": root.trash_fs(), "remote": item.path() }),
     )
     .await
     .map(|()| None)
 }
 
-/// Uploads one local file. An existing file is never replaced.
-pub async fn upload(client: &Client, root: &Root, parent: &str, source: &Path) -> Result<Transfer> {
+/// Uploads one local file, numbered if its name is `taken`. Nothing is ever replaced.
+pub async fn upload_beside(
+    client: &Client,
+    root: &Root,
+    parent: &str,
+    source: &Path,
+    taken: impl Fn(&str) -> bool,
+) -> Result<Transfer> {
     let (Some(folder), Some(file_name)) = (source.parent(), source.file_name()) else {
         return Err(Error::Invalid("Choose a file to upload.".into()));
     };
@@ -294,10 +437,7 @@ pub async fn upload(client: &Client, root: &Root, parent: &str, source: &Path) -
         )));
     }
     let file_name = file_name.to_string_lossy();
-    let existing = client.list(&root.fs, parent).await?;
-    let name = unused_name(&file_name, |candidate| {
-        existing.iter().any(|entry| entry.name == candidate)
-    });
+    let name = unused_name(&file_name, taken);
 
     let job = client
         .start_job(
@@ -305,7 +445,7 @@ pub async fn upload(client: &Client, root: &Root, parent: &str, source: &Path) -
             json!({
                 "srcFs": folder.display().to_string(),
                 "srcRemote": file_name,
-                "dstFs": root.fs,
+                "dstFs": root.fs(),
                 "dstRemote": join(parent, &name),
                 // Covers a file that appears between the listing and the upload.
                 "_config": { "IgnoreExisting": true },
@@ -315,8 +455,7 @@ pub async fn upload(client: &Client, root: &Root, parent: &str, source: &Path) -
     Ok(Transfer { job, name })
 }
 
-/// For a file, `destination` is the path to write. For a folder, it is the local
-/// folder to put a copy in.
+/// `destination` is the path of the file or folder to write.
 pub async fn download(
     client: &Client,
     root: &Root,
@@ -331,15 +470,17 @@ pub async fn download(
             item.name
         )));
     }
+    let (Some(folder), Some(name)) = (destination.parent(), destination.file_name()) else {
+        return Err(Error::Invalid("Choose where to save it.".into()));
+    };
+    let name = name.to_string_lossy().into_owned();
     if item.is_dir {
-        let wanted = platform::current().local_file_name(&item.name);
-        let name = unused_name(&wanted, |candidate| destination.join(candidate).exists());
         let job = client
             .start_job(
                 "sync/copy",
                 json!({
-                    "srcFs": join_fs(&root.download_fs, &item.path()),
-                    "dstFs": destination.join(&name).display().to_string(),
+                    "srcFs": root.assemble(SKIP_NATIVE, &item.path()),
+                    "dstFs": destination.display().to_string(),
                     "createEmptySrcDirs": true,
                 }),
             )
@@ -352,10 +493,6 @@ pub async fn download(
             "Google-native files open in your browser.".into(),
         ));
     }
-    let (Some(folder), Some(name)) = (destination.parent(), destination.file_name()) else {
-        return Err(Error::Invalid("Choose where to save the file.".into()));
-    };
-    let name = name.to_string_lossy().into_owned();
     let job = match shared_id {
         Some(file) => {
             // A shortcut's id names the file it points to first.
@@ -365,7 +502,7 @@ pub async fn download(
             client
                 .start_job(
                     "backend/command",
-                    json!({ "command": "copyid", "fs": root.fs, "arg": [target, path] }),
+                    json!({ "command": "copyid", "fs": root.fs(), "arg": [target, path] }),
                 )
                 .await?
         }
@@ -374,7 +511,7 @@ pub async fn download(
                 .start_job(
                     "operations/copyfile",
                     json!({
-                        "srcFs": root.fs,
+                        "srcFs": root.fs(),
                         "srcRemote": item.path(),
                         "dstFs": folder.display().to_string(),
                         "dstRemote": name,
@@ -420,8 +557,15 @@ struct Found {
 }
 
 async fn expect_single(client: &Client, root: &Root, item: &Item) -> Result<Found> {
-    let entries = client.list(&root.fs, &item.parent).await?;
-    find_single(entries, item)
+    let entries = client.list(&root.fs(), &item.parent).await?;
+    let found = find_single(entries, item)?;
+    if found.shared_id.is_some() && !root.has_google() {
+        return Err(Error::Invalid(format!(
+            "Several items here are called {}. Rename one on the service's own website first.",
+            item.name
+        )));
+    }
+    Ok(found)
 }
 
 fn find_single(entries: Vec<Entry>, item: &Item) -> Result<Found> {
@@ -464,23 +608,24 @@ async fn folder_id(client: &Client, root: &Root, path: &str) -> Result<Option<St
         name: name.to_owned(),
         is_dir: true,
         id: None,
+        drives: Vec::new(),
     };
     let entry = expect_single(client, root, &folder).await?.entry;
     entry
         .id
         .map(Some)
-        .ok_or_else(|| Error::Invalid(format!("{name} is not a Drive folder.")))
+        .ok_or_else(|| Error::Invalid(format!("{name} is not a folder in the drive.")))
 }
 
 async fn expect_free(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
-    let entries = client.list(&root.fs, parent).await?;
+    let entries = client.list(&root.fs(), parent).await?;
     if entries.iter().any(|entry| entry.name == name) {
         return Err(Error::Invalid(format!("{name} already exists there.")));
     }
     Ok(())
 }
 
-fn validate_name(name: &str) -> Result<&str> {
+pub(crate) fn validate_name(name: &str) -> Result<&str> {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." {
         return Err(Error::Invalid("Enter a name.".into()));
@@ -495,7 +640,7 @@ fn validate_name(name: &str) -> Result<&str> {
 }
 
 /// `report.pdf` becomes `report (2).pdf`, and so on, until the name is free.
-fn unused_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+pub(crate) fn unused_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {
         return name.to_owned();
     }
@@ -509,7 +654,7 @@ fn unused_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .expect("an unbounded range always yields a free name")
 }
 
-fn join(parent: &str, name: &str) -> String {
+pub(crate) fn join(parent: &str, name: &str) -> String {
     if parent.is_empty() {
         name.to_owned()
     } else {
@@ -525,7 +670,7 @@ fn join_fs(fs: &str, path: &str) -> String {
     }
 }
 
-fn is_inside(path: &str, folder: &str) -> bool {
+pub(crate) fn is_inside(path: &str, folder: &str) -> bool {
     path == folder
         || path
             .strip_prefix(folder)
@@ -554,6 +699,7 @@ mod tests {
             name: name.into(),
             is_dir: false,
             id: None,
+            drives: Vec::new(),
         }
     }
 
@@ -613,8 +759,8 @@ mod tests {
 
     #[test]
     fn google_removals_always_ask_for_the_trash() {
-        let root = Root::google("gd_1");
-        assert_eq!(root.trash_fs, "gd_1,use_trash=true:");
+        let root = Root::cloud(Provider::Google, "gd_1");
+        assert_eq!(root.trash_fs(), "gd_1,use_trash=true:");
         assert_eq!(
             root.sync_fs("Thesis", true),
             "gd_1,use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200,skip_gdocs=true:Thesis"
@@ -624,5 +770,28 @@ mod tests {
             "gd_1,use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200:"
         );
         assert!(root.sync_fs("University ", false).ends_with(":University "));
+    }
+
+    #[test]
+    fn several_drives_become_one_filesystem() {
+        let google = Root::cloud(Provider::Google, "gd_1");
+        let mega = Root::cloud(Provider::Mega, "mg_2");
+        let both = Root::combined([google, mega.clone()]);
+        assert_eq!(
+            both.trash_fs(),
+            r#":union,create_policy=mfs,upstreams='"gd_1,use_trash=true:" "mg_2:"':"#
+        );
+        assert_eq!(
+            both.assemble("", "My files/a"),
+            r#":union,create_policy=mfs,upstreams='"gd_1:" "mg_2:"':My files/a"#
+        );
+        assert!(both.is_combined() && both.has_google() && both.supports_mounting());
+        assert!(!both.supports_two_way() && !mega.supports_two_way());
+
+        let parts: Vec<String> = both.parts().map(|part| part.fs()).collect();
+        assert_eq!(parts, ["gd_1:", "mg_2:"]);
+        let pcloud = || Root::cloud(Provider::Pcloud, "pc");
+        assert!(pcloud().supports_two_way() && pcloud().supports_mounting());
+        assert!(!Root::combined([pcloud(), pcloud()]).supports_mounting());
     }
 }

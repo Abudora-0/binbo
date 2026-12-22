@@ -11,7 +11,8 @@ use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Notify;
 
 use crate::{
-    accounts,
+    accounts::{self, Access, Login},
+    combined::{self, Downloads, Listing, Member, Uploads},
     db::{Account, Db},
     desktop, diagnostics,
     drive::{self, IdChange, Item, Part, Progress, Root, Storage, TextPreview, Transfer},
@@ -20,8 +21,9 @@ use crate::{
     mounts::{self, Mounts},
     platform,
     preferences::Preferences,
+    provider::Provider,
     rclone::{
-        client::{Client, Entry},
+        client::Client,
         engine::{Engine, Status},
     },
     sign_in::{Popup, View},
@@ -43,6 +45,8 @@ pub struct App {
     sign_in_page: PathBuf,
     /// Uploads and downloads that may still be running.
     transfers: Mutex<Vec<u64>>,
+    uploads: Uploads,
+    downloads: Downloads,
 }
 
 impl App {
@@ -64,6 +68,8 @@ impl App {
             sign_in_link: Mutex::new(None),
             sign_in_page,
             transfers: Mutex::new(Vec::new()),
+            uploads: Uploads::default(),
+            downloads: Downloads::default(),
         }
     }
 
@@ -129,21 +135,54 @@ impl App {
 
     /// The engine connection and rclone filesystems for one account.
     pub fn drive(&self, account_id: i64) -> Result<(Client, Root)> {
-        let account = accounts::find(&self.db, account_id)?;
-        let root = Root::google(&account.rclone_remote_name);
+        let root = accounts::root(&self.db, account_id)?;
         Ok((self.engine.client()?, root))
     }
 
-    /// Makes through Google a change that rclone could not make by path.
-    async fn finish(&self, account_id: i64, change: Option<IdChange>) -> Result<()> {
-        let Some(IdChange { file, change }) = change else {
-            return Ok(());
-        };
-        let client = self.engine.client()?;
-        accounts::change_file(&self.db, &client, account_id, &file, &change).await
+    /// The engine connection and the drives that hold an account's files.
+    fn members(&self, account_id: i64) -> Result<(Client, Vec<Member>)> {
+        let account = accounts::find(&self.db, account_id)?;
+        let members = accounts::holders(&self.db, &account)?
+            .into_iter()
+            .map(|holder| Member {
+                root: Root::cloud(holder.provider, &holder.rclone_remote_name),
+                id: holder.id,
+                name: holder.display_name,
+            })
+            .collect();
+        Ok((self.engine.client()?, members))
     }
 
-    /// Part of one file, picked by its path, or by its Drive id when the name is shared.
+    /// Makes through Google the changes that rclone could not make by path.
+    async fn finish(&self, changes: Vec<(i64, IdChange)>) -> Result<()> {
+        for (account_id, IdChange { file, change }) in changes {
+            let client = self.engine.client()?;
+            accounts::change_file(&self.db, &client, account_id, &file, &change).await?;
+        }
+        Ok(())
+    }
+
+    /// Refuses while a drive is syncing or mounted, since its parts are in use.
+    async fn expect_unused(&self, account_id: i64) -> Result<()> {
+        self.expect_not_syncing(account_id)?;
+        if self.mounts.is_remembered(account_id)? {
+            return Err(Error::Invalid(
+                "This drive is mounted on this PC. Unmount it first.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn expect_not_syncing(&self, account_id: i64) -> Result<()> {
+        if self.sync.account_busy(account_id)? {
+            return Err(Error::Invalid(
+                "A pair on this drive is syncing. Cancel it first.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Part of one file, picked by its path, or by its Google id when the name is shared.
     pub async fn read(
         &self,
         account_id: i64,
@@ -212,8 +251,10 @@ pub async fn connect_account(
     handle: AppHandle,
     app: State<'_, App>,
     display_name: String,
+    provider: String,
+    login: Option<Login>,
 ) -> Result<Account> {
-    let credentials = google::credentials(&app.db)?;
+    let access = Access::new(&app.db, Provider::from_key(&provider)?, login)?;
     let sign_in = app.begin_sign_in()?;
     let show = |link: &str| app.show_sign_in(&handle, link);
     let view = View {
@@ -221,8 +262,7 @@ pub async fn connect_account(
         show: &show,
         cancel: &sign_in.cancel,
     };
-    let account =
-        accounts::connect(&app.db, &app.engine, credentials, &display_name, &view).await?;
+    let account = accounts::connect(&app.db, &app.engine, access, &display_name, &view).await?;
     desktop::show_main(&handle);
     Ok(account)
 }
@@ -232,8 +272,10 @@ pub async fn reconnect_account(
     handle: AppHandle,
     app: State<'_, App>,
     account_id: i64,
+    login: Option<Login>,
 ) -> Result<()> {
-    let credentials = google::credentials(&app.db)?;
+    let provider = accounts::find(&app.db, account_id)?.provider;
+    let access = Access::new(&app.db, provider, login)?;
     let sign_in = app.begin_sign_in()?;
     let show = |link: &str| app.show_sign_in(&handle, link);
     let view = View {
@@ -241,9 +283,9 @@ pub async fn reconnect_account(
         show: &show,
         cancel: &sign_in.cancel,
     };
-    accounts::reconnect(&app.db, &app.engine, credentials, account_id, &view).await?;
+    accounts::reconnect(&app.db, &app.engine, access, account_id, &view).await?;
     desktop::show_main(&handle);
-    // Nothing says this is the same Google account, so its pairs are looked over again.
+    // Nothing says this is the same account, so its pairs are looked over again.
     app.sync.require_review(account_id)?;
     app.db.set_account_email(account_id, None)?;
     let client = app.engine.client()?;
@@ -254,7 +296,30 @@ pub async fn reconnect_account(
     Ok(())
 }
 
-/// Finds out which Google account a drive belongs to, for accounts that lack it.
+/// Shows several drives as one. No files are moved.
+#[tauri::command]
+pub fn create_combined(app: State<'_, App>, name: String, members: Vec<i64>) -> Result<Account> {
+    accounts::combine(&app.db, &name, &members)
+}
+
+#[tauri::command]
+pub async fn update_combined(
+    app: State<'_, App>,
+    account_id: i64,
+    members: Vec<i64>,
+) -> Result<()> {
+    let account = accounts::find(&app.db, account_id)?;
+    if account.provider != Provider::Combined {
+        return Err(Error::Invalid("That is not a combined drive.".into()));
+    }
+    accounts::expect_members(&app.db, Some(account_id), &members)?;
+    app.expect_unused(account_id).await?;
+    app.db.set_members(account_id, &members)?;
+    // Its pairs would see other files from now on.
+    app.sync.require_review(account_id)
+}
+
+/// Finds out which account a drive is signed in to, for those that lack it.
 #[tauri::command]
 pub async fn identify_account(app: State<'_, App>, account_id: i64) -> Result<Account> {
     accounts::identify(&app.db, &app.engine.client()?, account_id)
@@ -281,11 +346,8 @@ pub fn rename_account(app: State<'_, App>, account_id: i64, name: String) -> Res
 
 #[tauri::command]
 pub async fn remove_account(app: State<'_, App>, account_id: i64) -> Result<()> {
-    if app.sync.account_busy(account_id)? {
-        return Err(Error::Invalid(
-            "A pair on this drive is syncing. Cancel it first.".into(),
-        ));
-    }
+    accounts::expect_alone(&app.db, account_id)?;
+    app.expect_not_syncing(account_id)?;
     let client = app.engine.client()?;
     app.mounts.unmount(account_id).await?;
     accounts::remove(&app.db, &client, account_id).await?;
@@ -301,9 +363,9 @@ pub async fn account_storage(app: State<'_, App>, account_id: i64) -> Result<Sto
 }
 
 #[tauri::command]
-pub async fn list_folder(app: State<'_, App>, account_id: i64, path: String) -> Result<Vec<Entry>> {
-    let (client, root) = app.drive(account_id)?;
-    drive::list(&client, &root, &path).await
+pub async fn list_folder(app: State<'_, App>, account_id: i64, path: String) -> Result<Listing> {
+    let (client, members) = app.members(account_id)?;
+    combined::list(&client, &members, &path).await
 }
 
 #[tauri::command]
@@ -326,8 +388,8 @@ pub async fn create_folder(
     parent: String,
     name: String,
 ) -> Result<()> {
-    let (client, root) = app.drive(account_id)?;
-    drive::create_folder(&client, &root, &parent, &name).await
+    let (client, members) = app.members(account_id)?;
+    combined::create_folder(&client, &members, &parent, &name).await
 }
 
 #[tauri::command]
@@ -337,9 +399,9 @@ pub async fn rename_item(
     item: Item,
     new_name: String,
 ) -> Result<()> {
-    let (client, root) = app.drive(account_id)?;
-    let change = drive::rename(&client, &root, &item, &new_name).await?;
-    app.finish(account_id, change).await
+    let (client, members) = app.members(account_id)?;
+    let changes = combined::rename(&client, &members, &item, &new_name).await?;
+    app.finish(changes).await
 }
 
 #[tauri::command]
@@ -349,16 +411,16 @@ pub async fn move_item(
     item: Item,
     new_parent: String,
 ) -> Result<()> {
-    let (client, root) = app.drive(account_id)?;
-    let change = drive::move_to(&client, &root, &item, &new_parent).await?;
-    app.finish(account_id, change).await
+    let (client, members) = app.members(account_id)?;
+    let changes = combined::move_to(&client, &members, &item, &new_parent).await?;
+    app.finish(changes).await
 }
 
 #[tauri::command]
 pub async fn trash_item(app: State<'_, App>, account_id: i64, item: Item) -> Result<()> {
-    let (client, root) = app.drive(account_id)?;
-    let change = drive::trash(&client, &root, &item).await?;
-    app.finish(account_id, change).await
+    let (client, members) = app.members(account_id)?;
+    let changes = combined::trash(&client, &members, &item).await?;
+    app.finish(changes).await
 }
 
 #[tauri::command]
@@ -368,20 +430,40 @@ pub async fn upload_file(
     parent: String,
     source: PathBuf,
 ) -> Result<Transfer> {
-    let (client, root) = app.drive(account_id)?;
-    let transfer = drive::upload(&client, &root, &parent, &source).await?;
+    let (client, members) = app.members(account_id)?;
+    let transfer = app
+        .uploads
+        .start(&client, &members, &parent, &source)
+        .await?;
     Ok(app.track(transfer))
 }
 
+/// Saves a file exactly where the user said.
 #[tauri::command]
-pub async fn download_item(
+pub async fn download_file(
     app: State<'_, App>,
     account_id: i64,
     item: Item,
     destination: PathBuf,
 ) -> Result<Transfer> {
-    let (client, root) = app.drive(account_id)?;
-    let transfer = drive::download(&client, &root, &item, &destination).await?;
+    let (client, members) = app.members(account_id)?;
+    let transfer = combined::download(&client, &members, &item, &destination).await?;
+    Ok(app.track(transfer))
+}
+
+/// Puts a copy in a local folder, next to what is already there.
+#[tauri::command]
+pub async fn download_into(
+    app: State<'_, App>,
+    account_id: i64,
+    item: Item,
+    folder: PathBuf,
+) -> Result<Transfer> {
+    let (client, members) = app.members(account_id)?;
+    let transfer = app
+        .downloads
+        .start(&client, &members, &item, &folder)
+        .await?;
     Ok(app.track(transfer))
 }
 
@@ -532,10 +614,7 @@ pub fn open_drive(handle: AppHandle, app: State<'_, App>, account_id: i64) -> Re
 
 #[tauri::command]
 pub fn open_mount_helper_page(handle: AppHandle) -> Result<()> {
-    handle
-        .opener()
-        .open_url(platform::current().mount_helper_page(), None::<&str>)
-        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+    open_page(&handle, platform::current().mount_helper_page())
 }
 
 /// Pages of the Google Cloud console used while creating the OAuth client.
@@ -558,14 +637,36 @@ pub fn open_setup_page(handle: AppHandle, page: String) -> Result<()> {
         .iter()
         .find(|(name, _)| *name == page)
         .ok_or_else(|| Error::Invalid("There is no such setup page.".into()))?;
-    handle
-        .opener()
-        .open_url(*url, None::<&str>)
-        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+    open_page(&handle, url)
 }
 
 /// Binbo's own pages, by name for the same reason as the setup pages.
 const PROJECT_PAGES: &[(&str, &str)] = &[("support", "https://binbo-drive.vercel.app/support")];
+
+/// Where each service lets people sign up or change what Binbo cannot.
+const SERVICE_PAGES: &[(Provider, &str)] = &[
+    (Provider::Google, "https://drive.google.com"),
+    (Provider::Mega, "https://mega.nz"),
+    (Provider::Pcloud, "https://my.pcloud.com"),
+    (Provider::Box, "https://app.box.com"),
+];
+
+#[tauri::command]
+pub fn open_service_page(handle: AppHandle, provider: String) -> Result<()> {
+    let provider = Provider::from_key(&provider)?;
+    let (_, url) = SERVICE_PAGES
+        .iter()
+        .find(|(name, _)| *name == provider)
+        .ok_or_else(|| Error::Invalid("There is no such page.".into()))?;
+    open_page(&handle, url)
+}
+
+fn open_page(handle: &AppHandle, url: &str) -> Result<()> {
+    handle
+        .opener()
+        .open_url(url, None::<&str>)
+        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+}
 
 #[tauri::command]
 pub fn open_project_page(handle: AppHandle, page: String) -> Result<()> {
@@ -573,10 +674,7 @@ pub fn open_project_page(handle: AppHandle, page: String) -> Result<()> {
         .iter()
         .find(|(name, _)| *name == page)
         .ok_or_else(|| Error::Invalid("There is no such page.".into()))?;
-    handle
-        .opener()
-        .open_url(*url, None::<&str>)
-        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+    open_page(&handle, url)
 }
 
 #[tauri::command]
@@ -619,13 +717,10 @@ pub fn open_in_browser(handle: AppHandle, file_id: String) -> Result<()> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !valid {
-        return Err(Error::Invalid("That file has no Drive link.".into()));
+        return Err(Error::Invalid("That file has no link.".into()));
     }
-    handle
-        .opener()
-        .open_url(
-            format!("https://drive.google.com/open?id={file_id}"),
-            None::<&str>,
-        )
-        .map_err(|error| Error::Invalid(format!("Could not open the browser: {error}")))
+    open_page(
+        &handle,
+        &format!("https://drive.google.com/open?id={file_id}"),
+    )
 }

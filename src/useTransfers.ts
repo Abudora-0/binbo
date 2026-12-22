@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cancelTransfer, transferProgress, uploadFile, type Progress } from "./api/rclone";
+import {
+  cancelTransfer,
+  downloadInto,
+  transferProgress,
+  uploadFile,
+  type Item,
+  type Progress,
+  type Transfer,
+} from "./api/rclone";
 
 const POLL_MS = 1000;
 const LINGER_MS = 4000;
@@ -20,8 +28,9 @@ type NewTransfer = Omit<ActiveTransfer, "progress">;
 
 interface Waiting {
   accountId: number;
-  parent: string;
-  source: string;
+  direction: ActiveTransfer["direction"];
+  name: string;
+  start: () => Promise<Transfer>;
 }
 
 const failed = (reason: unknown): Progress => ({
@@ -33,8 +42,8 @@ const failed = (reason: unknown): Progress => ({
 });
 
 /**
- * Uploads and downloads in flight. At most `limit` uploads run at once, the rest
- * wait. `onFinished` runs once for each that was started.
+ * Uploads and downloads in flight. At most `limit` from the queue run at once, the
+ * rest wait. `onFinished` runs once for each that was started.
  */
 export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfer) => void) {
   const [transfers, setTransfers] = useState<ActiveTransfer[]>([]);
@@ -43,11 +52,11 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
   latest.current = { transfers, onFinished, limit };
 
   const queue = useRef<Waiting[]>([]);
-  /** Uploads from the queue that are starting or running. */
+  /** Those from the queue that are starting or running. */
   const occupied = useRef(0);
-  const uploads = useRef(new Set<number>());
+  const queued = useRef(new Set<number>());
   const misses = useRef(new Map<number, number>());
-  /** Numbers for uploads rclone never took on, below any job it hands out. */
+  /** Numbers for transfers rclone never took on, below any job it hands out. */
   const rejected = useRef(0);
 
   const dismiss = useCallback((job: number) => {
@@ -59,16 +68,14 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
   }, []);
 
   const fill = useCallback(() => {
-    async function start({ accountId, parent, source }: Waiting) {
-      const entry = { accountId, direction: "upload" as const };
+    async function run({ start, ...entry }: Waiting) {
       try {
-        const { job, name } = await uploadFile(accountId, parent, source);
-        uploads.current.add(job);
+        const { job, name } = await start();
+        queued.current.add(job);
         add({ ...entry, job, name });
       } catch (reason) {
-        const name = source.split(/[\\/]/).at(-1) ?? source;
         const job = --rejected.current;
-        setTransfers((current) => [...current, { ...entry, job, name, progress: failed(reason) }]);
+        setTransfers((current) => [...current, { ...entry, job, progress: failed(reason) }]);
         occupied.current--;
         fill();
       }
@@ -76,14 +83,29 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
 
     while (occupied.current < latest.current.limit && queue.current.length > 0) {
       occupied.current++;
-      void start(queue.current.shift()!);
+      void run(queue.current.shift()!);
     }
     setWaiting(queue.current.length);
   }, [add]);
 
   const upload = useCallback(
     (accountId: number, parent: string, sources: string[]) => {
-      queue.current.push(...sources.map((source) => ({ accountId, parent, source })));
+      for (const source of sources) {
+        const name = source.split(/[\\/]/).at(-1) ?? source;
+        const start = () => uploadFile(accountId, parent, source);
+        queue.current.push({ accountId, direction: "upload", name, start });
+      }
+      fill();
+    },
+    [fill],
+  );
+
+  const download = useCallback(
+    (accountId: number, items: Item[], folder: string) => {
+      for (const item of items) {
+        const start = () => downloadInto(accountId, item, folder);
+        queue.current.push({ accountId, direction: "download", name: item.name, start });
+      }
       fill();
     },
     [fill],
@@ -97,7 +119,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
   const release = useCallback(
     (job: number) => {
       misses.current.delete(job);
-      if (uploads.current.delete(job)) {
+      if (queued.current.delete(job)) {
         occupied.current--;
         fill();
       }
@@ -112,7 +134,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
     let busy = false;
 
     async function poll() {
-      // Nothing to draw while hidden, but waiting uploads still need their turn.
+      // Nothing to draw while hidden, but those waiting still need their turn.
       if (busy || (document.hidden && queue.current.length === 0)) return;
       busy = true;
       for (const transfer of latest.current.transfers.filter((t) => !t.progress?.finished)) {
@@ -157,7 +179,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
     [dismiss, release],
   );
 
-  return { transfers, waiting, add, upload, cancel, cancelWaiting, dismiss };
+  return { transfers, waiting, add, upload, download, cancel, cancelWaiting, dismiss };
 }
 
 export type Transfers = ReturnType<typeof useTransfers>;

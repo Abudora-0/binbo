@@ -1,4 +1,5 @@
 import type { Account, MountStatus } from "../api/rclone";
+import { combinedWith } from "../drives";
 import { freeText, usedPercent, type StorageMap } from "../useStorage";
 import { AccountEmail } from "./AccountEmail";
 import { driveStyle } from "./driveStyle";
@@ -11,7 +12,9 @@ interface Props {
   onPick: (id: number) => void;
 }
 
-export function DriveTabs({ accounts, activeId, storage, mounts, onPick }: Props) {
+export function DriveTabs({ accounts: all, activeId, storage, mounts, onPick }: Props) {
+  // Part of a combined drive only gets a tab while it is looked at on its own.
+  const accounts = all.filter((account) => account.id === activeId || !combinedWith(account, all));
   return (
     <nav className="tabs" aria-label="Drives">
       {accounts.map((account, index) => {

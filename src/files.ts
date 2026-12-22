@@ -100,9 +100,27 @@ export function exportSuffix(entry: Entry): string {
 
 export const displayName = (entry: Entry) => entry.name.slice(0, entry.name.length - exportSuffix(entry).length);
 
-export const sortEntries = (entries: Entry[]) =>
+export type SortKey = "name" | "size" | "changed";
+
+export interface Sort {
+  by: SortKey;
+  descending: boolean;
+}
+
+const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, undefined, { numeric: true });
+
+const COMPARE: Record<SortKey, (a: Entry, b: Entry) => number> = {
+  name: byName,
+  // Folders have no size of their own.
+  size: (a, b) => (a.isDir ? 0 : a.size - b.size),
+  changed: (a, b) => Date.parse(a.modTime) - Date.parse(b.modTime) || 0,
+};
+
+/** Folders always come first. */
+export const sortEntries = (entries: Entry[], { by, descending }: Sort = { by: "name", descending: false }) =>
   [...entries].sort(
-    (a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, undefined, { numeric: true }),
+    (a, b) =>
+      Number(b.isDir) - Number(a.isDir) || (descending ? -1 : 1) * COMPARE[by](a, b) || byName(a, b),
   );
 
 export const joinPath = (parent: string, name: string) => (parent ? `${parent}/${name}` : name);

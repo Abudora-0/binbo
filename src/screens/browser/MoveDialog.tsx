@@ -1,33 +1,34 @@
 import { useState } from "react";
 import type { Item } from "../../api/rclone";
-import { Dialog } from "../../components/Dialog";
+import { Dialog, type DialogWork } from "../../components/Dialog";
 import { FolderPicker } from "../../components/FolderPicker";
 import { joinPath } from "../../files";
 
-interface Props {
+interface Props extends Omit<DialogWork, "onSubmit"> {
   accountId: number;
   driveName: string;
-  item: Item;
+  /** All from the same folder. */
+  parent: string;
+  items: Item[];
   onMove: (destination: string) => Promise<unknown>;
-  onClose: () => void;
 }
 
-export function MoveDialog({ accountId, driveName, item, onMove, onClose }: Props) {
-  const [path, setPath] = useState(item.parent);
+export function MoveDialog({ accountId, driveName, parent, items, onMove, ...work }: Props) {
+  const [path, setPath] = useState(parent);
 
   return (
     <Dialog
-      title={`Move ${item.name}`}
+      title={items.length === 1 ? `Move ${items[0]!.name}` : `Move ${items.length} items`}
       submitLabel="Move here"
-      canSubmit={path !== item.parent}
+      canSubmit={path !== parent}
       onSubmit={() => onMove(path)}
-      onClose={onClose}
+      {...work}
     >
       <FolderPicker
         accountId={accountId}
         driveName={driveName}
         path={path}
-        hidden={item.isDir ? joinPath(item.parent, item.name) : undefined}
+        hidden={items.filter((item) => item.isDir).map((item) => joinPath(parent, item.name))}
         onPath={setPath}
       />
     </Dialog>

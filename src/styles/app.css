@@ -677,15 +677,44 @@ button.tab:focus-visible .tab-name {
 
 .file-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 110px 96px;
+  grid-template-columns: 19px 34px minmax(0, 1fr) 110px 96px;
   column-gap: 14px;
   align-items: center;
   padding: 6px 12px;
   border-top: 1px solid var(--rule);
+  user-select: none;
 }
 
 .file-row:not(.file-head) {
   cursor: pointer;
+}
+
+/* Easier to hit than the box alone. */
+.file-check {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  margin: -6px -8px -6px -12px;
+  cursor: pointer;
+}
+
+.file-check input {
+  margin: 0;
+  cursor: inherit;
+}
+
+.list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.list-tools .filter {
+  flex: 1 1 200px;
+  margin: 0 auto 0 0;
 }
 
 .file-row:not(.file-head):hover {
@@ -908,14 +937,20 @@ button.file-name {
   font-size: 14px;
 }
 
+.selected-top > .icon {
+  color: var(--accent);
+}
+
+.selected-note {
+  margin: 0;
+  font-size: 12.5px;
+  text-align: center;
+}
+
 .selected-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-}
-
-.selected-note {
-  font-size: 12.5px;
 }
 
 /* Each type pill takes the color of its icon. */
@@ -1706,7 +1741,8 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
-input[type="checkbox"]:checked {
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -1719,6 +1755,13 @@ input[type="checkbox"]:checked::after {
   border-width: 0 2px 2px 0;
   content: "";
   transform: rotate(45deg);
+}
+
+input[type="checkbox"]:indeterminate::after {
+  width: 9px;
+  height: 2px;
+  background: var(--on-accent);
+  content: "";
 }
 
 /* Dialogs */
@@ -2473,5 +2516,290 @@ button.choice .account-email {
 
   .navbar .nav button {
     transition: none;
+  }
+}
+
+/* Several services, and several drives as one */
+
+.services {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.add-drive button.service {
+  gap: 1px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.service-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.service-notes button.link {
+  margin-left: -4px;
+}
+
+.drive-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 18px 0;
+}
+
+.pill.in-drive {
+  background: var(--drive-tint);
+  color: var(--ink);
+}
+
+.pill.part-of {
+  border: 1px dashed var(--rule2);
+  background: transparent;
+  color: var(--muted);
+}
+
+/* Wide enough to show that it holds the others. */
+.drive-card.combined {
+  grid-column: 1 / -1;
+}
+
+.drive-card.combined .drive-buttons {
+  grid-template-columns: minmax(180px, 2fr) repeat(3, 1fr);
+}
+
+.drive-card.combined .drive-buttons .primary {
+  grid-column: auto;
+}
+
+.space-meter {
+  display: flex;
+  gap: 3px;
+}
+
+.space-meter .meter {
+  flex: 1 1 0;
+}
+
+.member-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.member {
+  align-items: center;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.member input[type="checkbox"] {
+  margin: 0;
+}
+
+.member > span:nth-of-type(1) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.combine-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.combine-total strong {
+  font: 20px var(--serif);
+}
+
+.with-drives .file-row {
+  grid-template-columns: 19px 34px minmax(0, 1fr) 132px 110px 96px;
+}
+
+.drive-marks {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.drive-marks svg {
+  flex: 0 0 auto;
+}
+
+.drive-marks span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-head button {
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.file-head button:hover {
+  color: var(--ink);
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+  margin-bottom: 10px;
+  padding: 0 12px;
+  border: 1.5px solid var(--rule2);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.filter:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.filter input {
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+
+.filter input:focus-visible {
+  outline: none;
+}
+
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+.no-match {
+  padding: 24px 12px;
+}
+
+.missing-notice {
+  margin-bottom: 14px;
+  justify-content: flex-start;
+}
+
+.missing-notice > span {
+  flex: 1 1 260px;
+}
+
+.selected dd.places,
+.selected dd.places > span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.selected dd.places > span {
+  gap: 0;
+}
+
+.trash-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.trash-places {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trash-places li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A short reassurance, said with a tick instead of a paragraph. */
+.helper-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--add-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ticks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 18px;
+  font-size: 13px;
+}
+
+.facts dt::after {
+  content: ":";
+}
+
+.busy-bar {
+  display: block;
+  width: min(320px, 100%);
+  height: 5px;
+  margin: 16px 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--row-selected) 25%, var(--accent) 50%, var(--row-selected) 75%) 0 0 / 200% 100%;
+  animation: slide 1.6s linear infinite;
+}
+
+@keyframes slide {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .drive-card.combined .drive-buttons {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .drive-card.combined .drive-buttons .primary {
+    grid-column: 1 / -1;
+  }
+
+  .with-drives .file-row {
+    grid-template-columns: 19px 34px minmax(0, 1fr) 96px 90px;
+  }
+
+  .with-drives .file-changed {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-bar {
+    animation: none;
   }
 }

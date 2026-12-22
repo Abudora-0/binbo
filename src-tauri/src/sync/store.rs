@@ -291,7 +291,9 @@ mod tests {
     fn db_with_pair() -> (tempfile::TempDir, Db, i64) {
         let folder = tempfile::tempdir().unwrap();
         let db = Db::open(&folder.path().join("binbo.db")).unwrap();
-        let account = db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        let account = db
+            .insert_account("Personal", "gd_a", crate::provider::Provider::Google)
+            .unwrap();
         let pair = db
             .insert_pair(&Settings {
                 account_id: account.id,

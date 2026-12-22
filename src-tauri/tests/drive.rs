@@ -6,6 +6,7 @@ mod common;
 use std::{fs, path::Path, time::Duration};
 
 use binbo_lib::{
+    combined::{Downloads, Member, Uploads},
     drive::{self, Item, Root},
     rclone::client::Client,
 };
@@ -17,6 +18,7 @@ fn item(parent: &str, name: &str, is_dir: bool) -> Item {
         name: name.into(),
         is_dir,
         id: None,
+        drives: Vec::new(),
     }
 }
 
@@ -108,7 +110,13 @@ async fn transfers_never_replace_what_is_there() {
     write(remote.path(), "report.txt", "old");
     write(local.path(), "report.txt", "new");
 
-    let upload = drive::upload(&client, &root, "", &local.path().join("report.txt"))
+    let alone = [Member {
+        id: 1,
+        name: "Personal".into(),
+        root: root.clone(),
+    }];
+    let upload = Uploads::default()
+        .start(&client, &alone, "", &local.path().join("report.txt"))
         .await
         .unwrap();
     assert_eq!(upload.name, "report (2).txt");
@@ -125,13 +133,30 @@ async fn transfers_never_replace_what_is_there() {
 
     write(remote.path(), "Photos/one.txt", "1");
     write(local.path(), "Photos/mine.txt", "keep");
-    let folder = drive::download(&client, &root, &item("", "Photos", true), local.path())
+    let downloads = Downloads::default();
+    let folder = downloads
+        .start(&client, &alone, &item("", "Photos", true), local.path())
         .await
         .unwrap();
     assert_eq!(folder.name, "Photos (2)");
     finish(&client, folder.job).await;
     assert_eq!(read(local.path(), "Photos (2)/one.txt"), "1");
     assert_eq!(read(local.path(), "Photos/mine.txt"), "keep");
+
+    // Started together, before either is on disk.
+    let report = item("", "report.txt", false);
+    let (one, two) = tokio::join!(
+        downloads.start(&client, &alone, &report, local.path()),
+        downloads.start(&client, &alone, &report, local.path()),
+    );
+    let (one, two) = (one.unwrap(), two.unwrap());
+    let mut names = [one.name.as_str(), two.name.as_str()];
+    names.sort_unstable();
+    assert_eq!(names, ["report (2).txt", "report (3).txt"]);
+    finish(&client, one.job).await;
+    finish(&client, two.job).await;
+    assert_eq!(read(local.path(), "report.txt"), "new");
+    assert_eq!(read(local.path(), "report (3).txt"), "old");
 
     engine.shutdown().await;
 }

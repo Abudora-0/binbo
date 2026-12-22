@@ -1,5 +1,5 @@
 import type { Account } from "../api/rclone";
-import { formatSize, plural } from "../format";
+import { formatSize } from "../format";
 import type { ActiveTransfer, Transfers } from "../useTransfers";
 import { DriveBadge } from "./DriveBadge";
 import { driveStyle } from "./driveStyle";
@@ -42,7 +42,7 @@ export function TransferList({ transfers: list, accounts }: { transfers: Transfe
       {waiting > 0 && (
         <div className="transfer">
           <div className="transfer-text">
-            <span className="muted">{plural(waiting, "more upload")} waiting</span>
+            <span className="muted">{waiting} more waiting</span>
           </div>
           <button onClick={cancelWaiting}>Cancel waiting</button>
         </div>

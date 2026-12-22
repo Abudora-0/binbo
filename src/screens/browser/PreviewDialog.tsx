@@ -13,7 +13,8 @@ const SIZE_LIMITS: Partial<Record<PreviewType, number>> = {
 };
 
 interface Props {
-  account: Account;
+  /** The drive a file is read from. */
+  accountOf: (entry: Entry) => Account;
   folder: string;
   /** Everything in the folder, in the order listed. */
   rows: { key: string; entry: Entry }[];
@@ -23,7 +24,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function PreviewDialog({ account, folder, rows, current, onShow, onDownload, onClose }: Props) {
+export function PreviewDialog({ accountOf, folder, rows, current, onShow, onDownload, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const files = rows.filter((row) => previewType(row.entry));
   const index = files.findIndex((row) => row.key === current);
@@ -63,9 +64,11 @@ export function PreviewDialog({ account, folder, rows, current, onShow, onDownlo
     else if (event.key === "ArrowRight") step(1);
   }
 
+  const account = accountOf(entry);
   const type = previewType(entry)!;
-  // Drive allows two files with one name, so those are asked for by their id.
-  const shared = rows.filter((row) => row.entry.name === entry.name).length > 1;
+  // One drive can hold two files with one name, so those are asked for by their id.
+  const shared =
+    rows.filter((row) => row.entry.name === entry.name && row.entry.drives[0] === entry.drives[0]).length > 1;
   const tooBig = entry.size > (SIZE_LIMITS[type] ?? Infinity);
 
   return (
@@ -123,7 +126,7 @@ export function PreviewDialog({ account, folder, rows, current, onShow, onDownlo
           Previous
         </button>
         <span className="muted" aria-live="polite">
-          {index + 1} of {files.length} in this folder
+          {index + 1} of {files.length}
         </span>
         <button onClick={() => step(1)} disabled={index === files.length - 1}>
           Next
@@ -137,7 +140,7 @@ export function PreviewDialog({ account, folder, rows, current, onShow, onDownlo
 interface ContentProps {
   accountId: number;
   path: string;
-  /** The Drive id, when the path alone could mean more than one file. */
+  /** The file id, when the path alone could mean more than one file. */
   file: string | null;
   name: string;
   type: PreviewType;

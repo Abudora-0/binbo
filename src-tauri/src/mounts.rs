@@ -142,7 +142,7 @@ impl Mounts {
         if taken || !platform.free_drive_letters().contains(&letter) {
             return Err(Error::Invalid(format!("{letter}: is already in use.")));
         }
-        attach(&client, &account, letter).await?;
+        attach(&client, &self.db, &account, letter).await?;
         self.db.set_setting(&key(account_id), &letter.to_string())?;
         self.failures().remove(&account_id);
         Ok(())
@@ -157,8 +157,8 @@ impl Mounts {
         if let Ok(client) = self.engine.client() {
             let point = platform::current().mount_point(letter);
             if mount_points(&client).await?.contains(&point) {
-                let account = accounts::find(&self.db, account_id)?;
-                expect_uploaded(&client, &account).await?;
+                let root = accounts::root(&self.db, account_id)?;
+                expect_uploaded(&client, &root).await?;
                 client
                     .call::<Value>("mount/unmount", json!({ "mountPoint": point }))
                     .await?;
@@ -183,7 +183,7 @@ impl Mounts {
                 continue;
             }
             let result = if platform.free_drive_letters().contains(&letter) {
-                attach(&client, &account, letter).await
+                attach(&client, &self.db, &account, letter).await
             } else {
                 Err(Error::Invalid(format!(
                     "{letter}: is in use by something else."
@@ -202,6 +202,11 @@ impl Mounts {
         Ok(())
     }
 
+    /// Whether the user asked to have the drive mounted.
+    pub fn is_remembered(&self, account_id: i64) -> Result<bool> {
+        Ok(remembered_letter(&self.db, account_id)?.is_some())
+    }
+
     /// The letter of a drive, if the user mounted it.
     pub fn letter(&self, account_id: i64) -> Result<char> {
         remembered_letter(&self.db, account_id)?
@@ -214,12 +219,18 @@ impl Mounts {
 }
 
 /// The drive as rclone mounts it. Google Docs have no file to show, and what is
-/// deleted goes to the Drive trash.
-fn mounted_fs(account: &Account) -> String {
-    Root::google(&account.rclone_remote_name).sync_fs("", true)
+/// deleted goes to the trash of the drive.
+fn mounted_fs(root: &Root) -> String {
+    root.sync_fs("", true)
 }
 
-async fn attach(client: &Client, account: &Account, letter: char) -> Result<()> {
+async fn attach(client: &Client, db: &Db, account: &Account, letter: char) -> Result<()> {
+    let root = accounts::root(db, account.id)?;
+    if !root.supports_mounting() {
+        return Err(Error::Invalid(
+            "A combined drive made of pCloud drives alone cannot be mounted.".into(),
+        ));
+    }
     let platform = platform::current();
     let label: String = platform
         .local_file_name(&account.display_name)
@@ -230,7 +241,7 @@ async fn attach(client: &Client, account: &Account, letter: char) -> Result<()> 
         .call::<Value>(
             "mount/mount",
             json!({
-                "fs": mounted_fs(account),
+                "fs": mounted_fs(&root),
                 "mountPoint": platform.mount_point(letter),
                 // Programs expect to write anywhere in a file, which needs a local copy.
                 "vfsOpt": { "CacheMode": "writes", "CacheMaxSize": CACHE_LIMIT },
@@ -261,10 +272,10 @@ async fn mount_points(client: &Client) -> Result<HashSet<String>> {
         .collect())
 }
 
-/// Files saved to a mounted drive reach Drive a little later.
-async fn expect_uploaded(client: &Client, account: &Account) -> Result<()> {
+/// Files saved to a mounted drive are uploaded a little later.
+async fn expect_uploaded(client: &Client, root: &Root) -> Result<()> {
     let stats: Value = client
-        .call("vfs/stats", json!({ "fs": mounted_fs(account) }))
+        .call("vfs/stats", json!({ "fs": mounted_fs(root) }))
         .await?;
     let cache = &stats["diskCache"];
     let waiting = ["uploadsInProgress", "uploadsQueued"]
@@ -287,7 +298,9 @@ mod tests {
     fn remembers_letters_and_guards_their_drives() {
         let folder = tempfile::tempdir().unwrap();
         let db = Db::open(&folder.path().join("binbo.db")).unwrap();
-        let account = db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        let account = db
+            .insert_account("Personal", "gd_a", crate::provider::Provider::Google)
+            .unwrap();
         assert!(remembered(&db).unwrap().is_empty());
 
         db.set_setting(&key(account.id), "Q").unwrap();

@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-interface Props {
+/** What a dialog does, for those that pass it on. */
+export interface DialogWork {
+  /** The dialog closes when this resolves, and shows the error when it rejects. */
+  onSubmit: () => Promise<unknown>;
+  onClose: () => void;
+  /** Shown on the button meanwhile, such as how far it has come. */
+  busyLabel?: string;
+  /** Lets the user end it early. */
+  onStop?: () => void;
+}
+
+interface Props extends DialogWork {
   title: string;
   submitLabel: string;
   cancelLabel?: string;
   tone?: "primary" | "trash";
   canSubmit?: boolean;
-  /** The dialog closes when this resolves, and shows the error when it rejects. */
-  onSubmit: () => Promise<unknown>;
-  onClose: () => void;
   children: ReactNode;
 }
 
 export function Dialog(props: Props) {
   const { title, submitLabel, cancelLabel = "Cancel", tone = "primary", canSubmit = true } = props;
-  const { onSubmit, onClose, children } = props;
+  const { onSubmit, onClose, onStop, busyLabel = "Working…", children } = props;
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,9 +60,13 @@ export function Dialog(props: Props) {
         <div className="stack">{children}</div>
         {error && <p className="error stack" role="alert">{error}</p>}
         <div className="dialog-buttons">
-          <button type="button" onClick={onClose} disabled={busy}>{cancelLabel}</button>
+          {busy && onStop ? (
+            <button type="button" onClick={onStop}>Stop</button>
+          ) : (
+            <button type="button" onClick={onClose} disabled={busy}>{cancelLabel}</button>
+          )}
           <button type="submit" className={tone} disabled={busy || !canSubmit}>
-            {busy ? "Working…" : submitLabel}
+            {busy ? busyLabel : submitLabel}
           </button>
         </div>
       </form>

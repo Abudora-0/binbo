@@ -5,17 +5,23 @@ import {
   renameAccount,
   type Account,
   type GoogleClient,
+  type Login,
 } from "../api/rclone";
 import { AccountEmail } from "../components/AccountEmail";
 import { Dialog, NameDialog } from "../components/Dialog";
+import { DriveBadge } from "../components/DriveBadge";
 import { driveStyle } from "../components/driveStyle";
 import { FolderIcon } from "../components/FolderIcon";
 import { Icon } from "../components/Icon";
+import { SpaceMeter } from "../components/SpaceMeter";
+import { combinedWith, holdersOf, isCombined, serviceName, SERVICES, type ServiceName } from "../drives";
 import { formatSize } from "../format";
-import { freeText, totalText, usedPercent, type StorageMap, type StorageState } from "../useStorage";
+import { freeText, totalText, type StorageMap, type StorageState } from "../useStorage";
 import type { SignIn } from "../useSignIn";
 import { AddAccount } from "./AddAccount";
+import { combinable, CombineDialog } from "./CombineDialog";
 import { GoogleConnection } from "./GoogleConnection";
+import { isFilled, MegaFields, NO_LOGIN } from "./MegaFields";
 import { SignInWaiting } from "./SignInWaiting";
 
 interface Props {
@@ -30,145 +36,259 @@ interface Props {
   onAdded: (account: Account) => Promise<unknown>;
   onReconnected: (id: number) => Promise<unknown>;
   onOpen: (id: number) => void;
-  onOpenSetup: () => void;
 }
+
+type Open =
+  | { dialog: "rename" | "remove" | "reconnect" | "members"; account: Account }
+  | { dialog: "combine" }
+  | null;
 
 export function DrivesScreen(props: Props) {
   const { accounts, storage, problems, client, ready, signIn, onClientSaved, onAccountsChanged, onOpen } = props;
-  const [renaming, setRenaming] = useState<Account | null>(null);
-  const [removing, setRemoving] = useState<Account | null>(null);
-  const [reconnecting, setReconnecting] = useState<Account | null>(null);
-  const canSignIn = ready && client.hasSecret;
+  const [open, setOpen] = useState<Open>(null);
+  const [service, setService] = useState<ServiceName>("gdrive");
+  const googleReady = client.clientId !== null && client.hasSecret;
+  const close = () => setOpen(null);
 
-  const reconnect = (id: number) =>
-    signIn.run(id, async () => {
+  const reconnect = (account: Account, login: Login | null) =>
+    signIn.run(account.id, account.provider, async () => {
       try {
-        await reconnectAccount(id);
+        await reconnectAccount(account.id, login);
       } finally {
         // Its pairs may be waiting for review even when the last check failed.
-        await props.onReconnected(id);
+        await props.onReconnected(account.id);
       }
     });
 
-  const configured = client.clientId !== null && client.hasSecret;
+  // Combined drives first, as those are what the user works with.
+  const cards = [...accounts.filter(isCombined), ...accounts.filter((account) => !isCombined(account))];
+  const free = combinable(accounts, null);
 
   return (
     <>
-      {/* Needed before the first sign-in. Afterwards it lives in Settings. */}
-      {!configured && <GoogleConnection client={client} onSaved={onClientSaved} />}
-
       <section className="panel">
-        <h1>Your drives</h1>
+        <div className="split">
+          <h1>Your drives</h1>
+          {free.length >= 2 && (
+            <button className="primary" onClick={() => setOpen({ dialog: "combine" })}>
+              <Icon name="combine" />
+              Show as one drive
+            </button>
+          )}
+        </div>
         <div className="accent-bar" />
         <p className="muted">
-          {accounts.length > 0 ? totalText(accounts, storage) : "Add your first Google account to get started."}
+          {accounts.length > 0 ? totalText(accounts, storage) : "Pick a service to add your first drive."}
         </p>
-        {accounts.length === 0 && (
-          <p className="stack-row">
-            <button className="link" onClick={props.onOpenSetup}>
-              See everything Binbo needs on this PC
-            </button>
-          </p>
-        )}
         <ul className="drive-cards">
-          {accounts.map((account) => (
-            <li key={account.id} className="drive-card" style={driveStyle(account.colorSlot)}>
-              <div className="drive-title">
-                <FolderIcon slot={account.colorSlot} size={46} />
-                <div>
-                  <h2>{account.displayName}</h2>
-                  <AccountEmail account={account} />
-                </div>
-              </div>
-              <div className="drive-space">
-                <p className="drive-free">{freeText(storage[account.id])}</p>
-                <span className="meter">
-                  <span style={{ width: `${usedPercent(storage[account.id])}%` }} />
-                </span>
-                <p className="muted">{usedText(storage[account.id])}</p>
-              </div>
-              {signIn.pending?.target === account.id ? (
-                <SignInWaiting link={signIn.link} />
-              ) : (
-                <DriveProblem
-                  message={signIn.failure?.target === account.id ? signIn.failure.message : problems[account.id]}
-                />
-              )}
-              <div className="drive-buttons">
-                <button className="primary" onClick={() => onOpen(account.id)}>
-                  <Icon name="open" />
-                  Browse files
-                </button>
-                <button onClick={() => setRenaming(account)}>Rename</button>
-                <button onClick={() => setReconnecting(account)} disabled={!canSignIn || signIn.pending !== null}>
-                  Reconnect
-                </button>
-                <button onClick={() => setRemoving(account)} disabled={!ready}>Remove</button>
-              </div>
-            </li>
+          {cards.map((account) => (
+            <DriveCard
+              key={account.id}
+              account={account}
+              accounts={accounts}
+              storage={storage}
+              problem={signIn.failure?.target === account.id ? signIn.failure.message : problems[account.id]}
+              signIn={signIn}
+              ready={ready}
+              canReconnect={ready && signIn.pending === null && (account.provider !== "gdrive" || client.hasSecret)}
+              onOpen={() => onOpen(account.id)}
+              onAsk={(dialog) => setOpen({ dialog, account })}
+            />
           ))}
           <li className="drive-card add-drive">
-            <AddAccount disabled={!canSignIn} signIn={signIn} onAdded={props.onAdded} />
+            <AddAccount
+              service={service}
+              googleReady={googleReady}
+              disabled={!ready}
+              signIn={signIn}
+              onService={setService}
+              onAdded={props.onAdded}
+            />
           </li>
         </ul>
       </section>
 
-      {renaming && (
+      {/* Needed before the first Google sign-in. Afterwards it lives in Settings. */}
+      {!googleReady && service === "gdrive" && <GoogleConnection client={client} onSaved={onClientSaved} />}
+
+      {open?.dialog === "combine" && (
+        <CombineDialog
+          accounts={accounts}
+          storage={storage}
+          drive={null}
+          onDone={(created) => props.onAdded(created!)}
+          onClose={close}
+        />
+      )}
+      {open?.dialog === "members" && (
+        <CombineDialog accounts={accounts} storage={storage} drive={open.account} onDone={onAccountsChanged} onClose={close} />
+      )}
+      {open?.dialog === "rename" && (
         <NameDialog
           title="Rename drive"
           label="Name in Binbo"
           submitLabel="Rename"
-          initial={renaming.displayName}
+          initial={open.account.displayName}
           onSubmit={async (name) => {
-            await renameAccount(renaming.id, name);
+            await renameAccount(open.account.id, name);
             await onAccountsChanged();
           }}
-          onClose={() => setRenaming(null)}
+          onClose={close}
         />
       )}
-      {reconnecting && (
-        <Dialog
-          title={`Reconnect ${reconnecting.displayName}?`}
-          submitLabel="Sign in again"
-          onSubmit={async () => {
-            // The card shows the wait, so the dialog need not stay open for it.
-            void reconnect(reconnecting.id);
-          }}
-          onClose={() => setReconnecting(null)}
-        >
-          <p>
-            A Google sign-in window opens. Choose the same account as before
-            {reconnecting.email && <>: <strong>{reconnecting.email}</strong></>}.
-          </p>
-          <p className="muted">Sync pairs and their history stay. Each pair waits for a new review before it runs.</p>
-        </Dialog>
+      {open?.dialog === "reconnect" && (
+        <ReconnectDialog
+          account={open.account}
+          // The card shows the wait, so the dialog need not stay open for it.
+          onSubmit={(login) => void reconnect(open.account, login)}
+          onClose={close}
+        />
       )}
-      {removing && (
-        <Dialog
-          title={`Remove ${removing.displayName}?`}
-          submitLabel="Remove"
-          tone="trash"
+      {open?.dialog === "remove" && (
+        <RemoveDialog
+          account={open.account}
           onSubmit={async () => {
-            await removeAccount(removing.id);
+            await removeAccount(open.account.id);
             await onAccountsChanged();
           }}
-          onClose={() => setRemoving(null)}
-        >
-          <p>Binbo forgets this account and its sync pairs on this PC. Nothing in Drive is changed or deleted.</p>
-          <p className="muted">
-            To withdraw access completely, also remove Binbo at <span className="path">myaccount.google.com/permissions</span>
-          </p>
-        </Dialog>
+          onClose={close}
+        />
       )}
     </>
   );
 }
 
-function DriveProblem({ message }: { message: string | undefined }) {
-  return message ? <p className="error" role="alert">{message}</p> : null;
+interface CardProps {
+  account: Account;
+  accounts: Account[];
+  storage: StorageMap;
+  problem: string | undefined;
+  signIn: SignIn;
+  ready: boolean;
+  canReconnect: boolean;
+  onOpen: () => void;
+  onAsk: (dialog: "rename" | "remove" | "reconnect" | "members") => void;
+}
+
+function DriveCard(props: CardProps) {
+  const { account, accounts, storage, problem, signIn, ready, canReconnect, onOpen, onAsk } = props;
+  const combined = isCombined(account);
+  const parent = combinedWith(account, accounts);
+  const waiting = signIn.pending?.target === account.id;
+
+  return (
+    <li className={combined ? "drive-card combined" : "drive-card"} style={driveStyle(account.colorSlot)}>
+      <div className="drive-title">
+        <FolderIcon slot={account.colorSlot} size={46} />
+        <div>
+          <h2>{account.displayName}</h2>
+          <AccountEmail account={account} />
+        </div>
+      </div>
+      <p className="drive-labels">
+        <span className="pill in-drive">{serviceName(account)}</span>
+        {parent && <span className="pill part-of">In {parent.displayName}</span>}
+        {combined && holdersOf(account, accounts).map((holder) => <DriveBadge key={holder.id} account={holder} />)}
+      </p>
+      <div className="drive-space">
+        <p className="drive-free">{freeText(storage[account.id])}</p>
+        <SpaceMeter account={account} accounts={accounts} storage={storage} />
+        <p className="muted">{usedText(storage[account.id])}</p>
+      </div>
+      {waiting && <SignInWaiting provider={account.provider} link={signIn.link} />}
+      {!waiting && problem && <p className="error" role="alert">{problem}</p>}
+      <div className="drive-buttons">
+        <button className="primary" onClick={onOpen}>
+          <Icon name="open" />
+          Browse files
+        </button>
+        <button onClick={() => onAsk("rename")}>Rename</button>
+        {combined ? (
+          <button onClick={() => onAsk("members")}>Choose drives</button>
+        ) : (
+          <button onClick={() => onAsk("reconnect")} disabled={!canReconnect}>Reconnect</button>
+        )}
+        <button
+          onClick={() => onAsk("remove")}
+          disabled={!ready || parent !== undefined}
+          title={parent && `Take it out of ${parent.displayName} first`}
+        >
+          {combined ? "Separate" : "Remove"}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+interface ReconnectProps {
+  account: Account;
+  onSubmit: (login: Login | null) => void;
+  onClose: () => void;
+}
+
+function ReconnectDialog({ account, onSubmit, onClose }: ReconnectProps) {
+  const [login, setLogin] = useState<Login>({ ...NO_LOGIN, email: account.email ?? "" });
+  const mega = account.provider === "mega";
+  return (
+    <Dialog
+      title={`Reconnect ${account.displayName}?`}
+      submitLabel="Sign in again"
+      canSubmit={!mega || isFilled(login)}
+      onSubmit={async () => onSubmit(mega ? login : null)}
+      onClose={onClose}
+    >
+      {mega ? (
+        <MegaFields login={login} onChange={setLogin} />
+      ) : (
+        <p>
+          Sign in with the same account as before
+          {account.email && <>: <strong>{account.email}</strong></>}.
+        </p>
+      )}
+      <p className="muted">Sync pairs stay, and wait for a new review.</p>
+    </Dialog>
+  );
+}
+
+interface RemoveProps {
+  account: Account;
+  onSubmit: () => Promise<unknown>;
+  onClose: () => void;
+}
+
+function RemoveDialog({ account, onSubmit, onClose }: RemoveProps) {
+  const combined = isCombined(account);
+  return (
+    <Dialog
+      title={combined ? `Separate ${account.displayName}?` : `Remove ${account.displayName}?`}
+      submitLabel={combined ? "Separate" : "Remove"}
+      tone="trash"
+      onSubmit={onSubmit}
+      onClose={onClose}
+    >
+      <p>
+        {combined
+          ? "Its drives show on their own again. Sync pairs made on the combined drive are forgotten."
+          : "Binbo forgets this drive and its sync pairs on this PC."}
+      </p>
+      <p className="helper-line">
+        <Icon name="check" />
+        No files are changed or deleted
+      </p>
+      {!combined && (
+        <p className="muted">
+          {account.provider === "gdrive" ? (
+            <>To withdraw access too: <span className="path">myaccount.google.com/permissions</span></>
+          ) : (
+            `To withdraw access too, use the security settings of ${SERVICES[account.provider as ServiceName].name}.`
+          )}
+        </p>
+      )}
+    </Dialog>
+  );
 }
 
 function usedText(state: StorageState | undefined) {
   if (typeof state !== "object" || state.used === null) return "";
-  return state.total === null ? `${formatSize(state.used)} used` : `${formatSize(state.used)} of ${formatSize(state.total)} used in Drive`;
+  return state.total === null ? `${formatSize(state.used)} used` : `${formatSize(state.used)} of ${formatSize(state.total)} used`;
 }

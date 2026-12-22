@@ -26,8 +26,7 @@ export function GoogleGuide({ open }: { open: boolean }) {
     <details className="guide" open={open}>
       <summary>How to get a client ID and secret</summary>
       <p className="muted">
-        Free, about 10 minutes, and only once: one client works for all your Google accounts. Google renames menus now
-        and then, so a label may differ a little.
+        Free · about 10 minutes · once for all your Google accounts
       </p>
       <ol>
         <Step title="Make a project" page="project" visit={visit}>

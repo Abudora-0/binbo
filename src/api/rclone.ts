@@ -15,19 +15,24 @@ export interface GoogleClient {
   hasSecret: boolean;
 }
 
+/** The service a drive is on. "combined" is several others shown as one. */
+export type Provider = "gdrive" | "mega" | "pcloud" | "box" | "combined";
+
 export interface Account {
   id: number;
   displayName: string;
   rcloneRemoteName: string;
-  provider: string;
+  provider: Provider;
   colorSlot: 0 | 1 | 2 | 3;
   createdAt: string;
-  /** The Google account signed in to, once Google has said. */
+  /** The address signed in with, once the service has said. */
   email: string | null;
+  /** The drives a combined drive is made of. Empty for any other. */
+  members: number[];
 }
 
 export interface Entry {
-  /** The Drive file id. */
+  /** The file id at the service. */
   id: string | null;
   path: string;
   name: string;
@@ -36,6 +41,14 @@ export interface Entry {
   mimeType: string;
   modTime: string;
   isDir: boolean;
+  /** The drives that hold it. Only a folder can be on several. */
+  drives: number[];
+}
+
+export interface Listing {
+  entries: Entry[];
+  /** Parts of a combined drive that did not answer, so their files are not shown. */
+  missing: { accountId: number; reason: string }[];
 }
 
 export interface Item {
@@ -43,8 +56,9 @@ export interface Item {
   parent: string;
   name: string;
   isDir: boolean;
-  /** The Drive id, sent when another item in the folder has the same name. */
+  /** The file id, sent when another item in the folder has the same name. */
   id?: string;
+  drives: number[];
 }
 
 /** Values are null for accounts without a storage limit. */
@@ -82,14 +96,29 @@ export const saveGoogleClient = (clientId: string, clientSecret: string | null) 
 
 export const listAccounts = () => invoke<Account[]>("list_accounts");
 
-export const connectAccount = (displayName: string) =>
-  invoke<Account>("connect_account", { displayName });
+/** For MEGA, which has no sign-in page to send people to. */
+export interface Login {
+  email: string;
+  password: string;
+  /** Only for accounts with two-step sign-in. */
+  code: string;
+}
+
+export const connectAccount = (displayName: string, provider: Provider, login: Login | null) =>
+  invoke<Account>("connect_account", { displayName, provider, login });
 
 /** Signs an existing account in again. Its pairs stay, and wait for a new review. */
-export const reconnectAccount = (accountId: number) =>
-  invoke<void>("reconnect_account", { accountId });
+export const reconnectAccount = (accountId: number, login: Login | null) =>
+  invoke<void>("reconnect_account", { accountId, login });
 
-/** Asks Google for the address of an account that does not have it yet. */
+/** Shows several drives as one. No files are moved. */
+export const createCombined = (name: string, members: number[]) =>
+  invoke<Account>("create_combined", { name, members });
+
+export const updateCombined = (accountId: number, members: number[]) =>
+  invoke<void>("update_combined", { accountId, members });
+
+/** Asks the service for the address of an account that does not have it yet. */
 export const identifyAccount = (accountId: number) =>
   invoke<Account>("identify_account", { accountId });
 
@@ -106,7 +135,7 @@ export const accountStorage = (accountId: number) =>
   invoke<Storage>("account_storage", { accountId });
 
 export const listFolder = (accountId: number, path = "") =>
-  invoke<Entry[]>("list_folder", { accountId, path });
+  invoke<Listing>("list_folder", { accountId, path });
 
 export const createFolder = (accountId: number, parent: string, name: string) =>
   invoke<void>("create_folder", { accountId, parent, name });
@@ -123,9 +152,13 @@ export const trashItem = (accountId: number, item: Item) =>
 export const uploadFile = (accountId: number, parent: string, source: string) =>
   invoke<Transfer>("upload_file", { accountId, parent, source });
 
-/** `destination` is the file to write, or for a folder, the local folder to copy into. */
-export const downloadItem = (accountId: number, item: Item, destination: string) =>
-  invoke<Transfer>("download_item", { accountId, item, destination });
+/** Saves a file as `destination`, replacing what is there. */
+export const downloadFile = (accountId: number, item: Item, destination: string) =>
+  invoke<Transfer>("download_file", { accountId, item, destination });
+
+/** Puts a copy of a file or folder in a local folder, replacing nothing. */
+export const downloadInto = (accountId: number, item: Item, folder: string) =>
+  invoke<Transfer>("download_into", { accountId, item, folder });
 
 export const transferProgress = (job: number) => invoke<Progress>("transfer_progress", { job });
 
@@ -135,7 +168,7 @@ export const openInBrowser = (fileId: string) => invoke<void>("open_in_browser",
 
 /**
  * Where an image, PDF, video or audio file can be read from while it is shown.
- * `file` is its Drive id, for a name shared with another item.
+ * `file` is its id at Google, for a name shared with another item.
  */
 export const previewUrl = (accountId: number, path: string, file: string | null) =>
   `${convertFileSrc("file", "preview")}?${new URLSearchParams({
@@ -341,6 +374,9 @@ export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audienc
 
 /** Opens a page of the Google Cloud console in the browser. */
 export const openSetupPage = (page: SetupPage) => invoke<void>("open_setup_page", { page });
+
+/** Opens the website of a service, to sign up or tidy up there. */
+export const openServicePage = (provider: Provider) => invoke<void>("open_service_page", { provider });
 
 export const openProjectPage = (page: "support") => invoke<void>("open_project_page", { page });
 

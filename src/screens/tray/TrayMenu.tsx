@@ -13,6 +13,7 @@ import {
 import { driveStyle } from "../../components/driveStyle";
 import { FolderIcon } from "../../components/FolderIcon";
 import { Logo } from "../../components/Logo";
+import { topLevel } from "../../drives";
 import { useTheme } from "../../theme";
 import { useDesktop } from "../../useDesktop";
 import { useEngine } from "../../useEngine";
@@ -94,7 +95,7 @@ export function TrayMenu() {
         <section aria-label="Drives">
           <div className="eyebrow">Drives</div>
           <ul className="tray-drives">
-            {accounts.map((account) => (
+            {topLevel(accounts).map((account) => (
               <li key={account.id} style={driveStyle(account.colorSlot)}>
                 <FolderIcon slot={account.colorSlot} size={22} />
                 <span>

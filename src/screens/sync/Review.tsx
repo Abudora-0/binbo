@@ -31,7 +31,7 @@ const TWO_WAY_DETAILS = {
     pc: "Changed in the drive · the copy on this PC will be replaced",
   },
   trash: {
-    drive: "Removed on this PC · goes to the Drive trash",
+    drive: "Removed on this PC · goes to the cloud trash",
     pc: "Removed in the drive · goes to the Recycle Bin",
   },
 };
@@ -99,8 +99,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
 
       {plan.twoWayFirst && (
         <p className="muted">
-          Binbo is comparing these folders from scratch, so this sync removes nothing: whatever one side is missing is
-          copied to it.
+          First sync: nothing is removed. Whatever one side is missing is copied to it.
         </p>
       )}
 
@@ -116,7 +115,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
           <strong>Sync paused by the safety check</strong>
           <p>
             This sync would remove {plural(removals, "file")} from a pair of {plural(plan.destinationFiles, "file")},
-            above the {plan.limitPercent}% limit. This usually means a folder was moved or emptied. Check{" "}
+            above your {plan.limitPercent}% limit. Was a folder moved or emptied? Check{" "}
             <strong><PathText path={settings.localPath} /></strong> and{" "}
             <strong><PathText path={remoteLabel(settings.remotePath)} /></strong> in the drive before you go on.
           </p>
@@ -126,10 +125,9 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
         <section className="notice block" role="alert">
           <strong>Sync paused by the safety check</strong>
           <p>
-            {removals} of {plan.destinationFiles} files in this pair would be removed from {up ? "the drive" : "this PC"}.
-            That is {Math.round((removals / plan.destinationFiles) * 100)}%, above the {plan.limitPercent}% limit. This
-            usually means the {up ? "local folder moved, was emptied, or is on a drive that is not connected" : "drive folder was moved or emptied"}.
-            Check <strong><PathText path={up ? settings.localPath : remoteLabel(settings.remotePath)} /></strong> before you
+            {removals} of {plan.destinationFiles} files would be removed from {up ? "the drive" : "this PC"}. That is{" "}
+            {Math.round((removals / plan.destinationFiles) * 100)}%, above your {plan.limitPercent}% limit. Was the{" "}
+            {up ? "folder on this PC" : "drive folder"} moved or emptied? Check <strong><PathText path={up ? settings.localPath : remoteLabel(settings.remotePath)} /></strong> before you
             go on.
           </p>
         </section>
@@ -181,8 +179,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
               <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
               <span>
                 I understand {plural(removals, "file")} will move to the{" "}
-                {twoWay ? "Drive trash or the Recycle Bin, depending on the side" : trashName(mode)}.{" "}
-                {up ? "I can restore them from there for 30 days." : "I can restore them from there."}
+                {twoWay ? "cloud trash or the Recycle Bin" : trashName(mode)}.
               </span>
             </label>
           )}
@@ -200,7 +197,12 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
               />
             </label>
           )}
-          {plan.confirm === "nothing" && <p className="muted">Nothing will be removed.</p>}
+          {plan.confirm === "nothing" && (
+            <p className="helper-line">
+              <Icon name="check" />
+              Nothing will be removed
+            </p>
+          )}
           {error && <p className="error" role="alert">{error}</p>}
         </div>
         <div className="toolbar">

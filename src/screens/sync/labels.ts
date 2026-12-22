@@ -17,7 +17,7 @@ export const SCHEDULE_LABELS: Record<Schedule, string> = {
 
 export const remoteLabel = (path: string) => `/${path}`;
 
-const TRASH_NAMES: Record<Mode, string> = { one_way_up: "Drive trash", one_way_down: "Recycle Bin", two_way: "trash" };
+const TRASH_NAMES: Record<Mode, string> = { one_way_up: "cloud trash", one_way_down: "Recycle Bin", two_way: "trash" };
 
 /** Where removed files end up, which depends on the direction. */
 export const trashName = (mode: Mode) => TRASH_NAMES[mode];
@@ -33,11 +33,13 @@ export const OUTCOMES: Record<Outcome, { label: string; tone: "good" | "warn" | 
 
 export function lastRunText(pair: Pair): string {
   // "Checked", not "run": a check that finds nothing moves this time but stays out of the history.
-  const last = pair.lastRunAt ? `Last checked: ${formatChanged(pair.lastRunAt)}` : "Nothing has synced yet";
-  if (pair.schedule === "manual") return last;
-  const checks = pair.reviewedAt ? SCHEDULE_LABELS[pair.schedule].toLowerCase() : "after your review";
-  return `${last} · checks ${checks}`;
+  const last = pair.lastRunAt && `Checked ${lower(formatChanged(pair.lastRunAt))}`;
+  const next = pair.reviewedAt || pair.schedule === "manual" ? SCHEDULE_LABELS[pair.schedule] : "Waits for your review";
+  return [last, next].filter(Boolean).join(" · ");
 }
+
+/** "Today" in the middle of a line. */
+export const lower = (when: string) => when.replace(/^(Now|Today|Yesterday)$/, (day) => day.toLowerCase());
 
 /** How far a run has got, when that is known. */
 export function percentDone(progress: SyncProgress): number | null {

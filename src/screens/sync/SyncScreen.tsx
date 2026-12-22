@@ -12,6 +12,7 @@ import {
 } from "../../api/rclone";
 import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
+import { topLevel } from "../../drives";
 import type { StorageMap } from "../../useStorage";
 import { remoteLabel } from "./labels";
 import { PairCard } from "./PairCard";
@@ -60,6 +61,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
   const go = (next: View) => {
     setError(null);
     setView(next);
+    if (next.name !== view.name) window.scrollTo(0, 0);
   };
 
   const draftOf = (pair: Pair): Draft => ({
@@ -77,7 +79,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
   const blank: Draft = {
     pairId: null,
     settings: {
-      accountId: accounts[0]!.id,
+      accountId: topLevel(accounts)[0]!.id,
       localPath: "",
       remotePath: "",
       mode: "one_way_up",
@@ -129,7 +131,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
     setSaving(false);
   }
 
-  const accountOf = (id: number) => accounts.find((account) => account.id === id)!;
+  const accountOf = (id: number) => accounts.find((account) => account.id === id);
 
   if (view.name === "form") {
     const { draft } = view;
@@ -156,7 +158,12 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
         <h1>Checking both folders</h1>
         <div className="accent-bar" />
         <p className="muted" role="status">
-          This is a dry run of {view.draft.settings.localPath}. Nothing is being changed.
+          Dry run of {view.draft.settings.localPath}
+        </p>
+        <span className="busy-bar" aria-hidden="true" />
+        <p className="helper-line">
+          <Icon name="check" />
+          Nothing is being changed
         </p>
         <div className="toolbar">
           <button onClick={stopChecking}>Cancel</button>
@@ -167,10 +174,12 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
 
   if (view.name === "review") {
     const { draft, plan } = view;
+    const account = accountOf(draft.settings.accountId);
+    if (!account) return <p className="error" role="alert">That drive is no longer in Binbo.</p>;
     return (
       <Review
         key={plan.id}
-        account={accountOf(draft.settings.accountId)}
+        account={account}
         settings={draft.settings}
         plan={plan}
         error={error}
@@ -203,7 +212,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
       {(error ?? loadError) && <p className="error" role="alert">{error ?? loadError}</p>}
       {paused && (
         <div className="notice" role="status">
-          <span>Syncing is paused. Nothing will sync until you resume.</span>
+          <span>Syncing is paused</span>
           <button onClick={onResume}>Resume</button>
         </div>
       )}
@@ -212,23 +221,29 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
         <div className="empty">
           <Icon name="sync" size={40} />
           <strong>No folder pairs yet</strong>
-          <span className="muted">A pair keeps one folder on this PC in step with one folder in a drive.</span>
+          <span className="muted">Keep a folder on this PC in step with a drive</span>
         </div>
       )}
       <ul className="pairs">
-        {pairs?.map((pair) => (
-          <PairCard
-            key={pair.id}
-            pair={pair}
-            account={accountOf(pair.accountId)}
-            ready={ready}
-            paused={paused}
-            onSync={() => void preview(draftOf(pair), true, { name: "list" })}
-            onPreview={() => void preview(draftOf(pair), false, { name: "list" })}
-            onEdit={() => go({ name: "form", draft: draftOf(pair) })}
-            onRemove={() => setRemoving(pair)}
-          />
-        ))}
+        {pairs?.map((pair) => {
+          // The pairs of a drive that was just removed can be listed for a moment longer.
+          const account = accountOf(pair.accountId);
+          return (
+            account && (
+              <PairCard
+                key={pair.id}
+                pair={pair}
+                account={account}
+                ready={ready}
+                paused={paused}
+                onSync={() => void preview(draftOf(pair), true, { name: "list" })}
+                onPreview={() => void preview(draftOf(pair), false, { name: "list" })}
+                onEdit={() => go({ name: "form", draft: draftOf(pair) })}
+                onRemove={() => setRemoving(pair)}
+              />
+            )
+          );
+        })}
       </ul>
       {removing && (
         <Dialog
@@ -245,7 +260,10 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
             Binbo stops keeping <strong>{removing.localPath}</strong> in step with{" "}
             <strong>{remoteLabel(removing.remotePath)}</strong>.
           </p>
-          <p className="muted">No files are changed on either side. The pair's history is forgotten.</p>
+          <p className="helper-line">
+            <Icon name="check" />
+            No files are changed on either side
+          </p>
         </Dialog>
       )}
     </section>

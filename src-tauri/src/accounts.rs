@@ -1,9 +1,15 @@
+//! The drives Binbo knows, and signing in to them.
+
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{
     db::{Account, Db},
+    drive::Root,
     error::{Error, Result},
     google::{self, Change, Credentials},
+    identity,
+    provider::Provider,
     random,
     rclone::{
         client::{Client, Part},
@@ -12,42 +18,113 @@ use crate::{
     sign_in::{self, View},
 };
 
-const PROVIDER: &str = "gdrive";
 const MAX_NAME_LENGTH: usize = 40;
 
-/// Signs in with Google and records the account once Drive answers.
-/// Nothing is left in the rclone config if any step fails.
+/// What signing in to MEGA takes, as it has no sign-in page to send people to.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Login {
+    pub email: String,
+    pub password: String,
+    /// The code of an account with two-step sign-in. Only good for half a minute.
+    #[serde(default)]
+    pub code: String,
+}
+
+/// How a service lets Binbo in.
+pub enum Access {
+    /// Through the browser, with the user's own Google app.
+    Google(Credentials),
+    /// Through the browser, with the app rclone has registered.
+    Browser(Provider),
+    Mega(Login),
+}
+
+impl Access {
+    /// Gathers what `provider` needs, or says what is missing.
+    pub fn new(db: &Db, provider: Provider, login: Option<Login>) -> Result<Self> {
+        match provider {
+            Provider::Google => Ok(Self::Google(google::credentials(db)?)),
+            Provider::Pcloud | Provider::Box => Ok(Self::Browser(provider)),
+            Provider::Mega => match login {
+                Some(login) if !login.email.trim().is_empty() && !login.password.is_empty() => {
+                    Ok(Self::Mega(login))
+                }
+                _ => Err(Error::Invalid("Enter your MEGA email and password.".into())),
+            },
+            Provider::Combined => Err(Error::Invalid(
+                "A combined drive has no sign-in of its own.".into(),
+            )),
+        }
+    }
+
+    fn provider(&self) -> Provider {
+        match self {
+            Self::Google(_) => Provider::Google,
+            Self::Browser(provider) => *provider,
+            Self::Mega(_) => Provider::Mega,
+        }
+    }
+
+    /// Signs in where that takes a browser, and returns what rclone has to keep.
+    async fn parameters(&self, engine: &Engine, view: &View<'_>) -> Result<Value> {
+        let client = match self {
+            Self::Google(client) => Some(client),
+            Self::Browser(_) => None,
+            Self::Mega(login) => {
+                return Ok(json!({
+                    "user": login.email.trim(),
+                    "pass": login.password,
+                    "2fa": login.code.trim(),
+                    // From an earlier sign-in, which rclone would try to carry on.
+                    "session_id": "",
+                    "master_key": "",
+                }));
+            }
+        };
+        let token = sign_in::authorize(engine, self.provider(), client, view).await?;
+        let mut parameters = json!({
+            "token": token,
+            // The token is fresh, so rclone must not start a sign-in of its own.
+            "config_refresh_token": "false",
+        });
+        if let Some(client) = client {
+            parameters["client_id"] = client.id.as_str().into();
+            parameters["client_secret"] = client.secret.as_str().into();
+            parameters["scope"] = "drive".into();
+        }
+        Ok(parameters)
+    }
+}
+
+/// Signs in and records the account once the service answers. Nothing is left in the
+/// rclone config if any step fails.
 pub async fn connect(
     db: &Db,
     engine: &Engine,
-    google: Credentials,
+    access: Access,
     display_name: &str,
     view: &View<'_>,
 ) -> Result<Account> {
     let name = validate_name(db, display_name, None)?;
-    let remote = format!("gd_{}", random::hex::<4>()?);
-    let token = sign_in::authorize(engine, &google.id, &google.secret, view).await?;
+    let provider = access.provider();
+    let remote = new_remote(provider)?;
+    let parameters = access.parameters(engine, view).await?;
     let client = engine.client()?;
 
     let params = json!({
         "name": remote,
-        "type": "drive",
-        "parameters": {
-            "client_id": google.id,
-            "client_secret": google.secret,
-            "scope": "drive",
-            "token": token,
-            // The token is fresh, so rclone must not start a sign-in of its own.
-            "config_refresh_token": "false",
-        },
+        "type": provider.backend(),
+        "parameters": parameters,
+        "opt": { "obscure": true },
     });
     let signed_in = async {
         client.call::<Value>("config/create", params).await?;
-        // Prove the new token works before keeping the account.
-        prove(&client, &remote).await
+        // Prove the sign-in works before keeping the account.
+        prove_new(&client, provider, &remote).await
     };
     let result = match signed_in.await {
-        Ok(()) => db.insert_account(name, &remote, PROVIDER),
+        Ok(()) => db.insert_account(name, &remote, provider),
         Err(error) => Err(error),
     };
     match result {
@@ -67,14 +144,87 @@ pub async fn connect(
     }
 }
 
-/// Asks Google which account a drive is signed in to, and remembers the answer.
+fn new_remote(provider: Provider) -> Result<String> {
+    Ok(format!("{}_{}", provider.prefix(), random::hex::<4>()?))
+}
+
+/// Asks the service which account a drive is signed in to, and remembers the answer.
 pub async fn identify(db: &Db, client: &Client, id: i64) -> Result<Account> {
-    let remote = find(db, id)?.rclone_remote_name;
-    // Has rclone renew the token first, if it has run out.
-    prove(client, &remote).await?;
-    let email = google::account_email(&token(client, &remote).await?).await?;
+    let account = find(db, id)?;
+    let remote = &account.rclone_remote_name;
+    let email = match account.provider {
+        // There is nobody to ask.
+        Provider::Combined => return Ok(account),
+        Provider::Mega => config(client, remote).await?["user"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        provider => {
+            // Has rclone renew the token first, if it has run out.
+            prove(client, remote).await?;
+            let config = config(client, remote).await?;
+            let europe = config["hostname"] == identity::PCLOUD_EU;
+            identity::email(provider, &expect_token(&config)?, europe).await?
+        }
+    };
     db.set_account_email(id, Some(&email))?;
     find(db, id)
+}
+
+/// Shows several drives as one. The drives themselves stay as they are.
+pub fn combine(db: &Db, display_name: &str, members: &[i64]) -> Result<Account> {
+    let name = validate_name(db, display_name, None)?;
+    expect_members(db, None, members)?;
+    db.insert_combined(name, &new_remote(Provider::Combined)?, members)
+}
+
+/// Whether `members` can be shown as one drive, `id` being the one they would form.
+pub fn expect_members(db: &Db, id: Option<i64>, members: &[i64]) -> Result<()> {
+    if members.len() < 2 {
+        return Err(Error::Invalid("Choose at least two drives.".into()));
+    }
+    for (index, member) in members.iter().enumerate() {
+        let account = find(db, *member)?;
+        if account.provider == Provider::Combined || members[..index].contains(member) {
+            return Err(Error::Invalid(format!(
+                "{} cannot be added here.",
+                account.display_name
+            )));
+        }
+        let taken = db
+            .combined_with(*member)?
+            .filter(|other| Some(*other) != id);
+        if let Some(other) = taken {
+            return Err(Error::Invalid(format!(
+                "{} is already part of {}.",
+                account.display_name,
+                find(db, other)?.display_name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The accounts that hold a drive's files: itself, or the ones it combines.
+pub fn holders(db: &Db, account: &Account) -> Result<Vec<Account>> {
+    if account.provider == Provider::Combined {
+        account.members.iter().map(|id| find(db, *id)).collect()
+    } else {
+        Ok(vec![account.clone()])
+    }
+}
+
+/// The rclone filesystems of a drive.
+pub fn root(db: &Db, id: i64) -> Result<Root> {
+    let holders = holders(db, &find(db, id)?)?;
+    Ok(Root::combined(holders.iter().map(|holder| {
+        Root::cloud(holder.provider, &holder.rclone_remote_name)
+    })))
+}
+
+/// Whether two accounts reach any of the same files.
+pub fn share_files(a: &Account, b: &Account) -> bool {
+    a.id == b.id || a.members.contains(&b.id) || b.members.contains(&a.id)
 }
 
 /// Part of a file picked by its Drive id. rclone only knows paths, which cannot
@@ -87,7 +237,7 @@ pub async fn read_file(
     start: u64,
     limit: u64,
 ) -> Result<Part> {
-    let remote = find(db, id)?.rclone_remote_name;
+    let remote = google_remote(db, id)?;
     let first = google::read_file(&token(client, &remote).await?, file, start, limit).await?;
     if let Some(part) = first {
         return Ok(part);
@@ -107,7 +257,7 @@ pub async fn change_file(
     file: &str,
     change: &Change,
 ) -> Result<()> {
-    let remote = find(db, id)?.rclone_remote_name;
+    let remote = google_remote(db, id)?;
     if google::change_file(&token(client, &remote).await?, file, change)
         .await?
         .is_none()
@@ -118,17 +268,35 @@ pub async fn change_file(
             .ok_or_else(signed_out)?;
     }
     // rclone remembers which id each path led to, and that just changed behind its back.
-    client.call::<Value>("fscache/clear", json!({})).await?;
-    Ok(())
+    forget_connections(client).await
 }
 
 fn signed_out() -> Error {
     Error::Invalid("Google no longer accepts this sign-in. Reconnect the drive.".into())
 }
 
+/// Only Google Drive is reached by file id.
+fn google_remote(db: &Db, id: i64) -> Result<String> {
+    let account = find(db, id)?;
+    if account.provider != Provider::Google {
+        return Err(Error::Invalid(
+            "Several items here share that name. Rename one on the service's own website first."
+                .into(),
+        ));
+    }
+    Ok(account.rclone_remote_name)
+}
+
+async fn config(client: &Client, remote: &str) -> Result<Value> {
+    client.call("config/get", json!({ "name": remote })).await
+}
+
 async fn token(client: &Client, remote: &str) -> Result<String> {
-    let config: Value = client.call("config/get", json!({ "name": remote })).await?;
-    access_token(&config).ok_or_else(|| Error::Invalid("This drive has no sign-in yet.".into()))
+    expect_token(&config(client, remote).await?)
+}
+
+fn expect_token(config: &Value) -> Result<String> {
+    access_token(config).ok_or_else(|| Error::Invalid("This drive has no sign-in yet.".into()))
 }
 
 /// rclone keeps the token as JSON inside the remote's settings.
@@ -138,36 +306,98 @@ fn access_token(config: &Value) -> Option<String> {
 }
 
 /// Signs an existing account in again, so its pairs and history stay. Nothing is
-/// changed unless Google hands over a new token.
+/// changed unless the service hands over a new token.
 pub async fn reconnect(
     db: &Db,
     engine: &Engine,
-    google: Credentials,
+    access: Access,
     id: i64,
     view: &View<'_>,
 ) -> Result<()> {
     let remote = find(db, id)?.rclone_remote_name;
-    let token = sign_in::authorize(engine, &google.id, &google.secret, view).await?;
+    let mut parameters = access.parameters(engine, view).await?;
     let client = engine.client()?;
+    if matches!(access, Access::Mega(_)) {
+        parameters = mega_session(&client, parameters).await?;
+    }
 
     let params = json!({
         "name": remote,
-        "parameters": {
-            "client_id": google.id,
-            "client_secret": google.secret,
-            "token": token,
-            "config_refresh_token": "false",
-        },
+        "parameters": parameters,
+        // Only a MEGA drive has a password, and that one is obscured already.
+        "opt": { "noObscure": true },
     });
     client.call::<Value>("config/update", params).await?;
     // rclone keeps the connections it has opened, with the token they started with.
+    forget_connections(&client).await
+}
+
+/// Signs in to MEGA on the side, so a mistyped password cannot replace one that works.
+/// The session is handed on, as a two-step code is only good for one sign-in.
+async fn mega_session(client: &Client, parameters: Value) -> Result<Value> {
+    let trial = new_remote(Provider::Mega)?;
+    let params = json!({
+        "name": trial,
+        "type": Provider::Mega.backend(),
+        "parameters": parameters,
+        "opt": { "obscure": true },
+    });
+    let signed_in = async {
+        client.call::<Value>("config/create", params).await?;
+        prove(client, &trial).await?;
+        config(client, &trial).await
+    }
+    .await;
+    if let Err(error) = client.delete_remote(&trial).await {
+        log::warn!("could not remove unused remote {trial}: {error}");
+    }
+    let mut session = signed_in?;
+    if let Some(settings) = session.as_object_mut() {
+        settings.remove("type");
+        settings.insert("2fa".into(), "".into());
+    }
+    Ok(session)
+}
+
+async fn forget_connections(client: &Client) -> Result<()> {
     client.call::<Value>("fscache/clear", json!({})).await?;
     Ok(())
 }
 
-/// Checks that Drive answers for this account.
+/// Checks that the service answers after a sign-in.
 pub async fn check(db: &Db, client: &Client, id: i64) -> Result<()> {
-    prove(client, &find(db, id)?.rclone_remote_name).await
+    let account = find(db, id)?;
+    prove_new(client, account.provider, &account.rclone_remote_name).await
+}
+
+/// rclone's sign-in does not say which region a pCloud account is in, so the other
+/// one is tried when the first does not know it.
+async fn prove_new(client: &Client, provider: Provider, remote: &str) -> Result<()> {
+    let first = prove(client, remote).await;
+    if provider != Provider::Pcloud || first.is_ok() {
+        return first;
+    }
+    let before = config(client, remote).await?;
+    let (current, other) = if before["hostname"] == identity::PCLOUD_EU {
+        (identity::PCLOUD_EU, identity::PCLOUD_US)
+    } else {
+        (identity::PCLOUD_US, identity::PCLOUD_EU)
+    };
+    set_host(client, remote, other).await?;
+    if prove(client, remote).await.is_ok() {
+        return Ok(());
+    }
+    set_host(client, remote, current).await?;
+    first
+}
+
+async fn set_host(client: &Client, remote: &str, host: &str) -> Result<()> {
+    let params = json!({
+        "name": remote,
+        "parameters": { "hostname": host, "config_refresh_token": "false" },
+    });
+    client.call::<Value>("config/update", params).await?;
+    forget_connections(client).await
 }
 
 async fn prove(client: &Client, remote: &str) -> Result<()> {
@@ -179,7 +409,7 @@ async fn prove(client: &Client, remote: &str) -> Result<()> {
 
 pub fn find(db: &Db, id: i64) -> Result<Account> {
     db.account(id)?
-        .ok_or_else(|| Error::Invalid("That account no longer exists.".into()))
+        .ok_or_else(|| Error::Invalid("That drive is no longer in Binbo.".into()))
 }
 
 pub fn rename(db: &Db, id: i64, display_name: &str) -> Result<()> {
@@ -188,18 +418,34 @@ pub fn rename(db: &Db, id: i64, display_name: &str) -> Result<()> {
     db.rename_account(id, name)
 }
 
-/// Forgets the account on this PC. Nothing in Drive is touched.
+/// Refuses a drive that a combined drive still needs.
+pub fn expect_alone(db: &Db, id: i64) -> Result<()> {
+    match db.combined_with(id)? {
+        None => Ok(()),
+        Some(combined) => Err(Error::Invalid(format!(
+            "{} is part of {}. Take it out of there first.",
+            find(db, id)?.display_name,
+            find(db, combined)?.display_name
+        ))),
+    }
+}
+
+/// Forgets the account on this PC. Nothing in the drive is touched.
 pub async fn remove(db: &Db, client: &Client, id: i64) -> Result<()> {
     let account = find(db, id)?;
-    // The token goes first: if that fails, the account stays visible and can be retried.
-    client.delete_remote(&account.rclone_remote_name).await?;
+    expect_alone(db, id)?;
+    // A combined drive has nothing in the rclone config.
+    if account.provider != Provider::Combined {
+        // The token goes first: if that fails, the account stays visible and can be retried.
+        client.delete_remote(&account.rclone_remote_name).await?;
+    }
     db.delete_account(id)
 }
 
 fn validate_name<'a>(db: &Db, name: &'a str, renaming: Option<i64>) -> Result<&'a str> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(Error::Invalid("Give the account a name.".into()));
+        return Err(Error::Invalid("Give the drive a name.".into()));
     }
     if name.chars().count() > MAX_NAME_LENGTH {
         return Err(Error::Invalid(format!(
@@ -208,7 +454,7 @@ fn validate_name<'a>(db: &Db, name: &'a str, renaming: Option<i64>) -> Result<&'
     }
     if db.account_name_taken(name, renaming)? {
         return Err(Error::Invalid(format!(
-            "You already have an account called {name}."
+            "You already have a drive called {name}."
         )));
     }
     Ok(name)
@@ -224,5 +470,35 @@ mod tests {
             json!({ "token": r#"{"access_token":"abc","expiry":"2026-01-01T00:00:00Z"}"# });
         assert_eq!(access_token(&config).as_deref(), Some("abc"));
         assert_eq!(access_token(&json!({ "type": "drive" })), None);
+    }
+
+    #[test]
+    fn combines_only_drives_that_are_free() {
+        let folder = tempfile::tempdir().unwrap();
+        let db = Db::open(&folder.path().join("binbo.db")).unwrap();
+        let add = |name: &str, provider| {
+            db.insert_account(name, &format!("r_{name}"), provider)
+                .unwrap()
+                .id
+        };
+        let google = add("Google", Provider::Google);
+        let mega = add("Mega", Provider::Mega);
+        let pcloud = add("Pcloud", Provider::Pcloud);
+
+        assert!(combine(&db, "All", &[google]).is_err());
+        assert!(combine(&db, "All", &[google, google]).is_err());
+        assert!(combine(&db, "Mega", &[google, mega]).is_err());
+        let all = combine(&db, "All", &[google, mega]).unwrap();
+        assert!(combine(&db, "More", &[mega, pcloud]).is_err());
+        assert!(combine(&db, "More", &[all.id, pcloud]).is_err());
+        // Its own members do not stand in the way of changing it.
+        assert!(expect_members(&db, Some(all.id), &[google, mega, pcloud]).is_ok());
+
+        let root = root(&db, all.id).unwrap();
+        assert!(root.is_combined() && root.fs().contains("r_Google:"));
+        assert_eq!(super::root(&db, mega).unwrap().fs(), "r_Mega:");
+        let account = |id| find(&db, id).unwrap();
+        assert!(share_files(&account(mega), &all) && share_files(&all, &account(mega)));
+        assert!(!share_files(&account(pcloud), &all));
     }
 }

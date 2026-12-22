@@ -1,16 +1,19 @@
 mod accounts;
+pub mod combined;
 mod commands;
 mod db;
 mod desktop;
 mod diagnostics;
 pub mod drive;
 pub mod error;
-mod google;
+pub mod google;
+mod identity;
 mod mounts;
 mod platform;
 mod preferences;
 mod preview;
 mod problem;
+pub mod provider;
 mod random;
 pub mod rclone;
 pub mod sign_in;
@@ -72,6 +75,8 @@ pub fn run() {
             commands::list_accounts,
             commands::connect_account,
             commands::reconnect_account,
+            commands::create_combined,
+            commands::update_combined,
             commands::identify_account,
             commands::cancel_sign_in,
             commands::sign_in_link,
@@ -85,7 +90,8 @@ pub fn run() {
             commands::move_item,
             commands::trash_item,
             commands::upload_file,
-            commands::download_item,
+            commands::download_file,
+            commands::download_into,
             commands::transfer_progress,
             commands::cancel_transfer,
             commands::open_in_browser,
@@ -115,6 +121,7 @@ pub fn run() {
             commands::open_log_folder,
             commands::diagnostics,
             commands::open_project_page,
+            commands::open_service_page,
             commands::check_for_update,
             commands::offered_update,
             commands::install_update,

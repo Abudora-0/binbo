@@ -9,6 +9,7 @@ import { Icon } from "../../components/Icon";
 import { FolderPicker } from "../../components/FolderPicker";
 import { PathText } from "../../components/PathText";
 import { Switch } from "../../components/Switch";
+import { canSyncTwoWay, combinedWith, hasService, serviceName } from "../../drives";
 import { freeText, type StorageMap } from "../../useStorage";
 import { MODE_ARROWS, MODE_LABELS, remoteLabel, SCHEDULE_LABELS } from "./labels";
 
@@ -26,26 +27,31 @@ interface Props {
 }
 
 const DIRECTIONS: { mode: Mode; tag: string; note: string }[] = [
-  { mode: "one_way_up", tag: "Default", note: "The drive follows this PC." },
-  { mode: "one_way_down", tag: "Safe", note: "This PC follows the drive." },
-  { mode: "two_way", tag: "Advanced", note: "Changes travel both ways. Needs more care." },
+  { mode: "one_way_up", tag: "Default", note: "The drive follows this PC" },
+  { mode: "one_way_down", tag: "Safe", note: "This PC follows the drive" },
+  { mode: "two_way", tag: "Advanced", note: "Changes travel both ways" },
 ];
 
-const CONSEQUENCES: Record<Mode, string> = {
-  one_way_up:
-    "Files you remove here move to the Drive trash once you confirm. Changes made only in the drive folder are replaced.",
-  one_way_down:
-    "Files removed in Drive move to the Recycle Bin here once you confirm. Changes made only on this PC are replaced.",
-  two_way:
-    "If both sides change the same file, Binbo keeps both and renames one as a conflict copy. Removals wait for you to confirm, then go to the Drive trash or the Recycle Bin.",
+/** What becomes of a file, as short lines beside the plain sentence. */
+const CONSEQUENCES: Record<Mode, [string, string][]> = {
+  one_way_up: [
+    ["Removed on this PC", "Cloud trash, once you confirm"],
+    ["Edited in the drive", "Replaced"],
+  ],
+  one_way_down: [
+    ["Removed in the drive", "Recycle Bin, once you confirm"],
+    ["Edited on this PC", "Replaced"],
+  ],
+  two_way: [
+    ["Removed on one side", "Trash on the other, once you confirm"],
+    ["Edited on both sides", "Both kept, one renamed"],
+  ],
 };
 
 const SCHEDULE_NOTES: Record<Mode, string> = {
-  one_way_up: "New and changed files sync on their own while Binbo is running. Removals wait for your review.",
-  one_way_down:
-    "New files arrive on their own while Binbo is running. Removing or replacing a file here waits for your review.",
-  two_way:
-    "New files travel both ways on their own while Binbo is running. Removing or replacing a file on either side waits for your review.",
+  one_way_up: "While Binbo is running. Removals wait for you.",
+  one_way_down: "While Binbo is running. Removing or replacing a file here waits for you.",
+  two_way: "While Binbo is running. Removing or replacing a file waits for you.",
 };
 
 export function PairForm(props: Props) {
@@ -58,11 +64,15 @@ export function PairForm(props: Props) {
   // Drive allows spaces at the ends of a name, so only the slashes are removed.
   const remotePath = remote.trim() === "" ? "" : remote.replace(/^\/+|\/+$/g, "");
   const edgeSpaces = remotePath.split("/").some((part) => part !== part.trim());
-  const { mode } = settings;
+  // A drive that is part of a combined one is offered only if the pair has it already.
+  const choices = accounts.filter((a) => a.id === initial.accountId || !combinedWith(a, accounts));
+  const mode = settings.mode === "two_way" && !canSyncTwoWay(account) ? "one_way_up" : settings.mode;
+  const hasGoogle = hasService(account, accounts, "gdrive");
+  const sizeOnly = hasService(account, accounts, "mega");
   const twoWay = mode === "two_way";
   // Google files have no local copy that could be sent back.
   const skipGdocs = twoWay || settings.skipGdocs;
-  const wanted = { ...settings, accountId: account.id, remotePath, skipGdocs };
+  const wanted = { ...settings, mode, accountId: account.id, remotePath, skipGdocs };
   // Writing to a whole drive could move everything else in it to the trash.
   const needsFolder = mode !== "one_way_down";
   const complete = settings.localPath.trim() !== "" && (!needsFolder || remotePath !== "");
@@ -102,7 +112,7 @@ export function PairForm(props: Props) {
         <div className="column-main">
           <Step number={1} title="Which drive?">
             <div className="choices" role="group" aria-label="Drive">
-              {accounts.map((a) => (
+              {choices.map((a) => (
                 <button
                   key={a.id}
                   className="choice"
@@ -114,7 +124,7 @@ export function PairForm(props: Props) {
                     {a.displayName}
                   </span>
                   <AccountEmail account={a} />
-                  <span className="muted">{freeText(storage[a.id])}</span>
+                  <span className="muted">{serviceName(a)} · {freeText(storage[a.id])}</span>
                 </button>
               ))}
             </div>
@@ -146,8 +156,7 @@ export function PairForm(props: Props) {
             {edgeSpaces && (
               <p className="notice" role="note">
                 <span>
-                  A folder name here starts or ends with a space. Binbo keeps names exactly as typed, so this must
-                  match the folder in the drive. Use Browse to pick it.
+                  A folder name here starts or ends with a space. Use Browse to pick the exact folder.
                 </span>
               </p>
             )}
@@ -160,6 +169,7 @@ export function PairForm(props: Props) {
                   key={direction.mode}
                   className="choice direction"
                   aria-pressed={direction.mode === mode}
+                  disabled={direction.mode === "two_way" && !canSyncTwoWay(account)}
                   onClick={() => set({ mode: direction.mode })}
                 >
                   <span className="split">
@@ -171,49 +181,47 @@ export function PairForm(props: Props) {
                     {MODE_ARROWS[direction.mode]}
                     <FolderIcon slot={account.colorSlot} />
                   </span>
-                  <span className="muted">{direction.note}</span>
+                  <span className="muted">
+                    {direction.mode === "two_way" && !canSyncTwoWay(account)
+                      ? `Not with ${account.provider === "mega" ? "MEGA" : "a combined drive"}`
+                      : direction.note}
+                  </span>
                 </button>
               ))}
             </div>
-            {twoWay && (
+            {sizeOnly && (
               <p className="notice direction-warning" role="note">
                 <span>
-                  <strong>Two-way is for careful use.</strong> When both sides change the same file, Binbo keeps both
-                  and renames one as a conflict copy. Your first sync still starts as a dry run.
+                  <strong>MEGA keeps no edit times.</strong> A changed file is only noticed when its size changes too.
                 </span>
               </p>
             )}
           </Step>
 
           <Step number={4} title="Options">
-            <div className="option">
-              <div>
-                <strong>Skip Google Docs, Sheets and Slides</strong>
-                <p className="muted">
-                  {twoWay
-                    ? "Two-way pairs always skip them, since there is no file that could be sent back."
-                    : "They are not real files and use no storage. You still see them in the browser."}
-                </p>
+            {hasGoogle && (
+              <div className="option">
+                <div>
+                  <strong>Skip Google Docs, Sheets and Slides</strong>
+                  <p className="muted">{twoWay ? "Always, in two-way pairs" : skipGdocs ? "Left out of the sync" : "Synced as Office files"}</p>
+                </div>
+                <Switch
+                  label="Skip Google Docs, Sheets and Slides"
+                  on={skipGdocs}
+                  disabled={twoWay}
+                  onChange={(on) => set({ skipGdocs: on })}
+                />
               </div>
-              <Switch
-                label="Skip Google Docs, Sheets and Slides"
-                on={skipGdocs}
-                disabled={twoWay}
-                onChange={(on) => set({ skipGdocs: on })}
-              />
-            </div>
+            )}
             <div className="option">
-              <div>
-                <strong>Ask before deleting anything</strong>
-                <p className="muted">Removed files go to the Drive trash or the Recycle Bin, never deleted for good.</p>
-              </div>
+              <strong>Ask before removing anything</strong>
               <span className="pill">Always on</span>
             </div>
             <div className="option">
               <div>
-                <strong>When to check for changes</strong>
+                <strong>Check for changes</strong>
                 <p className="muted">
-                  {settings.schedule === "manual" ? "Binbo syncs this pair only when you ask." : SCHEDULE_NOTES[mode]}
+                  {settings.schedule === "manual" ? "Only when you ask" : SCHEDULE_NOTES[mode]}
                 </p>
               </div>
               <div className="chips" role="group" aria-label="Schedule">
@@ -240,11 +248,12 @@ export function PairForm(props: Props) {
               {mode === "one_way_down" && <>{there} is copied down to {local} on this PC.</>}
               {twoWay && <>{local} on this PC and {there} are kept in step both ways.</>}
             </p>
-            <p className="muted">{CONSEQUENCES[mode]}</p>
             <dl className="facts">
-              <div><dt>Drive:</dt><dd>{account.displayName} · {freeText(storage[account.id])}</dd></div>
-              <div><dt>Google Docs, Sheets and Slides:</dt><dd>{skipGdocs ? "Skipped" : "Exported as Office files"}</dd></div>
-              <div><dt>Checks:</dt><dd>{SCHEDULE_LABELS[settings.schedule]}</dd></div>
+              {CONSEQUENCES[mode].map(([what, then]) => (
+                <div key={what}><dt>{what}</dt><dd>{then}</dd></div>
+              ))}
+              {hasGoogle && <div><dt>Google Docs and Sheets</dt><dd>{skipGdocs ? "Skipped" : "Saved as Office files"}</dd></div>}
+              <div><dt>Checks</dt><dd>{SCHEDULE_LABELS[settings.schedule]}</dd></div>
             </dl>
           </section>
           {error && <p className="error" role="alert">{error}</p>}
@@ -254,7 +263,10 @@ export function PairForm(props: Props) {
           <button className="large" disabled={!complete || saving} onClick={() => onSave(wanted)}>
             Save without syncing
           </button>
-          <p className="muted">Nothing syncs until you have reviewed the dry run.</p>
+          <p className="helper-line">
+            <Icon name="check" />
+            Nothing syncs before your review
+          </p>
         </aside>
       </div>
 
@@ -269,7 +281,7 @@ export function PairForm(props: Props) {
           <div className="stack" style={driveStyle(account.colorSlot)}>
             <FolderPicker accountId={account.id} driveName={account.displayName} path={picking} onPath={setPicking} />
           </div>
-          <p className="muted">For a new folder, type its name in the box instead.</p>
+          <p className="muted">For a new folder, type its name in the box.</p>
         </Dialog>
       )}
     </div>

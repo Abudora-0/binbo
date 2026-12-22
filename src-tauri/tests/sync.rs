@@ -671,3 +671,85 @@ async fn two_way_history_from_before_the_exclusions_is_not_trusted() {
     let report = fixture.run_approved(&SCHEDULED).await;
     assert_eq!(report.status, Outcome::Review);
 }
+
+/// Two folders standing in for a combined drive. Returns the second one.
+async fn combined(mode: Mode) -> (Fixture, TempDir) {
+    let mut fixture = fixture(mode).await;
+    let second = tempfile::tempdir().unwrap();
+    fixture.drive = Root::combined([
+        Root::local(fixture.remote.path()),
+        Root::local(second.path()),
+    ]);
+    (fixture, second)
+}
+
+#[tokio::test]
+async fn syncs_up_to_a_combined_drive_without_leaving_old_copies() {
+    let (fixture, second) = combined(Mode::OneWayUp).await;
+    let first = fixture.remote.path().join("Pair");
+    let second = second.path().join("Pair");
+    everyday_changes(fixture.local.path(), &first);
+    put(fixture.local.path(), "there.txt", "a newer text", 0);
+    put(&second, "there.txt", "old", 5);
+    put(&second, "gone too.txt", "no longer wanted", 1);
+
+    let reviewed = fixture.plan().await;
+    assert_eq!(paths(&reviewed, Action::Add), ["sub/new.txt"]);
+    assert_eq!(
+        paths(&reviewed, Action::Update),
+        ["changed.txt", "there.txt"]
+    );
+    assert_eq!(
+        paths(&reviewed, Action::Trash),
+        ["gone too.txt", "gone.txt"]
+    );
+    let report = fixture.run(&reviewed).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+
+    // Each file was updated where it is, and is still in one place only.
+    assert_eq!(read(&first, "changed.txt"), "the newer text");
+    assert_eq!(read(&second, "there.txt"), "a newer text");
+    assert!(!second.join("changed.txt").exists() && !first.join("there.txt").exists());
+    assert!(!first.join("gone.txt").exists() && !second.join("gone too.txt").exists());
+    assert!(first.join("sub/new.txt").exists() != second.join("sub/new.txt").exists());
+    assert!(fixture.plan().await.is_empty());
+}
+
+#[tokio::test]
+async fn syncs_a_combined_drive_down_into_one_folder() {
+    let (fixture, second) = combined(Mode::OneWayDown).await;
+    put(&fixture.remote.path().join("Pair"), "a.txt", "one", 1);
+    put(&second.path().join("Pair"), "sub/b.txt", "two", 1);
+
+    let reviewed = fixture.plan().await;
+    let report = fixture.run(&reviewed).await;
+    assert_eq!(report.status, Outcome::Ok, "{:?}", report.error_summary);
+    assert_eq!(read(fixture.local.path(), "a.txt"), "one");
+    assert_eq!(read(fixture.local.path(), "sub/b.txt"), "two");
+
+    // Only one of two files with the same path can come down, which the review says.
+    assert_eq!(reviewed.shared_names, 0);
+    put(&second.path().join("Pair"), "a.txt", "one", 1);
+    assert_eq!(fixture.plan().await.shared_names, 1);
+}
+
+#[tokio::test]
+async fn a_silent_part_of_a_combined_drive_stops_the_sync() {
+    for mode in [Mode::OneWayUp, Mode::OneWayDown] {
+        let mut fixture = fixture(mode).await;
+        put(&fixture.remote.path().join("Pair"), "a.txt", "one", 1);
+        put(
+            fixture.local.path(),
+            "elsewhere.txt",
+            "on the other drive",
+            1,
+        );
+        fixture.drive = Root::combined([
+            Root::local(fixture.remote.path()),
+            Root::local(Path::new("no_such_remote:")),
+        ]);
+        let plan = plan::build(&fixture.engine, &fixture.drive, &fixture.settings, 20, None).await;
+        assert!(plan.is_err());
+        assert!(fixture.local.path().join("elsewhere.txt").exists());
+    }
+}

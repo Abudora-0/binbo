@@ -6,6 +6,8 @@ use std::{path::Path, time::Duration};
 
 use binbo_lib::{
     error::Error,
+    google::Credentials,
+    provider::Provider,
     rclone::engine::{Engine, Status},
     sign_in::{authorize, Popup, View},
 };
@@ -109,7 +111,11 @@ async fn sign_in(
     cancel: &Notify,
 ) -> Error {
     let view = View { page, show, cancel };
-    let attempt = authorize(engine, "test.apps.googleusercontent.com", "test", &view);
+    let client = Credentials {
+        id: "test.apps.googleusercontent.com".into(),
+        secret: "test".into(),
+    };
+    let attempt = authorize(engine, Provider::Google, Some(&client), &view);
     timeout(Duration::from_secs(20), attempt)
         .await
         .expect("the sign-in is still waiting")

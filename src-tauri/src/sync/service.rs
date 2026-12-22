@@ -211,7 +211,9 @@ impl Service {
 
     /// Holds back every pair on a drive until its changes have been reviewed again.
     pub fn require_review(&self, account_id: i64) -> Result<()> {
-        self.0.db.forget_reviews(account_id)?;
+        for related in self.related(account_id)? {
+            self.0.db.forget_reviews(related)?;
+        }
         *lock(&self.0.pending) = None;
         self.changed();
         Ok(())
@@ -459,12 +461,21 @@ impl Service {
         }
     }
 
+    /// The accounts that reach any of a drive's files, itself included.
+    fn related(&self, account_id: i64) -> Result<Vec<i64>> {
+        let account = accounts::find(&self.0.db, account_id)?;
+        let mut accounts = self.0.db.accounts()?;
+        accounts.retain(|other| accounts::share_files(&account, other));
+        Ok(accounts.into_iter().map(|other| other.id).collect())
+    }
+
     pub fn account_busy(&self, account_id: i64) -> Result<bool> {
+        let related = self.related(account_id)?;
         let pairs = self.0.db.pairs()?;
         let running = lock(&self.0.running);
-        Ok(pairs
-            .iter()
-            .any(|pair| pair.settings.account_id == account_id && running.contains_key(&pair.id)))
+        Ok(pairs.iter().any(|pair| {
+            related.contains(&pair.settings.account_id) && running.contains_key(&pair.id)
+        }))
     }
 
     fn state(&self, pair_id: i64) -> PathBuf {
@@ -502,8 +513,21 @@ impl Service {
     }
 
     fn checked(&self, pair_id: Option<i64>, settings: &Settings) -> Result<Settings> {
-        accounts::find(&self.0.db, settings.account_id)?;
-        let settings = rules::check(settings, pair_id, &self.0.db.pairs()?, &self.0.private)?;
+        let related = self.related(settings.account_id)?;
+        if settings.mode == Mode::TwoWay && !self.drive(settings)?.supports_two_way() {
+            return Err(Error::Invalid(
+                "Two-way sync does not work with MEGA or a combined drive. Choose one \
+                 direction."
+                    .into(),
+            ));
+        }
+        let settings = rules::check(
+            settings,
+            pair_id,
+            &self.0.db.pairs()?,
+            &self.0.private,
+            |other| related.contains(&other),
+        )?;
         if mounts::holds(&self.0.db, Path::new(&settings.local_path))? {
             return Err(Error::Invalid(
                 "That folder is on a drive Binbo mounts. Choose a folder on this PC.".into(),
@@ -513,8 +537,7 @@ impl Service {
     }
 
     fn drive(&self, settings: &Settings) -> Result<Root> {
-        let account = accounts::find(&self.0.db, settings.account_id)?;
-        Ok(Root::google(&account.rclone_remote_name))
+        accounts::root(&self.0.db, settings.account_id)
     }
 }
 

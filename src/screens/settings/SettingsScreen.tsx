@@ -6,6 +6,7 @@ import {
   openLogFolder,
   openMountHelperPage,
   openProjectPage,
+  type Account,
   type EngineStatus,
   type GoogleClient,
   type MountStatus,
@@ -24,7 +25,7 @@ interface Props {
   onChange: (changes: Partial<Preferences>) => void;
   client: GoogleClient;
   connected: boolean;
-  drives: number;
+  drives: Account[];
   onOpenDrives: () => void;
   onClientSaved: () => void;
   engine: EngineStatus;
@@ -107,7 +108,7 @@ export function SettingsScreen(props: Props) {
           <Card id="safety" title="Safety">
             <Row
               title="Pause when a sync would delete a lot"
-              note="If more than this share of a pair's files would be removed, Binbo stops and asks."
+              note="Binbo stops and asks above this share of a pair's files"
             >
               <Chips
                 label="Mass-delete limit"
@@ -116,16 +117,16 @@ export function SettingsScreen(props: Props) {
                 onChange={(massDeleteLimitPct) => onChange({ massDeleteLimitPct })}
               />
             </Row>
-            <Row title="Dry run before the first sync" note="Every new pair shows what will change first.">
+            <Row title="Dry run before the first sync">
               <span className="pill">Always on</span>
             </Row>
-            <Row title="Removed files can be brought back" note="They go to the Drive trash or the Recycle Bin.">
+            <Row title="Removed files go to the trash, never for good">
               <span className="pill">Always on</span>
             </Row>
           </Card>
 
           <Card id="speed" title="Speed and limits">
-            <Row title="Files at the same time" note="Lower is gentler on Google's limits and on slow connections.">
+            <Row title="Files at the same time" note="Lower suits slow connections">
               <div className="stepper">
                 <button
                   aria-label="Fewer files at once"
@@ -144,7 +145,7 @@ export function SettingsScreen(props: Props) {
                 </button>
               </div>
             </Row>
-            <Row title="Upload speed limit" note="Keep some bandwidth free for everything else.">
+            <Row title="Upload speed limit">
               <Chips
                 label="Upload speed limit"
                 value={preferences.uploadLimitMb}
@@ -155,7 +156,7 @@ export function SettingsScreen(props: Props) {
           </Card>
 
           <Card id="startup" title="Startup and tray">
-            <Row title="Start Binbo with Windows" note="Opens quietly in the tray when you sign in.">
+            <Row title="Start Binbo with Windows" note="Opens quietly in the tray">
               <Switch
                 label="Start Binbo with Windows"
                 on={preferences.startWithWindows}
@@ -164,13 +165,13 @@ export function SettingsScreen(props: Props) {
             </Row>
             <Row
               title="Keep running in the tray"
-              note={`An icon by the clock shows how syncing is going.${shortcut ? " Ctrl Alt B opens Binbo." : ""}`}
+              note={shortcut ? "Ctrl Alt B opens Binbo" : undefined}
             >
               <Switch label="Keep running in the tray" on={keepInTray} onChange={(on) => onChange({ keepInTray: on })} />
             </Row>
             <Row
               title="Closing the window hides it to the tray"
-              note="Scheduled checks carry on. Quit from the tray menu when you really want to stop."
+              note="Scheduled checks carry on"
             >
               <Switch
                 label="Closing the window hides it to the tray"
@@ -179,7 +180,7 @@ export function SettingsScreen(props: Props) {
                 onChange={(closeToTray) => onChange({ closeToTray })}
               />
             </Row>
-            <Row title="Tell me when a sync needs review" note="A small Windows notification. Never for routine syncs.">
+            <Row title="Tell me when a sync needs review" note="Never for routine syncs">
               <Switch
                 label="Tell me when a sync needs review"
                 on={preferences.notifyOnReview}
@@ -191,7 +192,7 @@ export function SettingsScreen(props: Props) {
           <Mounting status={mounts} />
 
           <Card id="look" title="Appearance">
-            <Row title="Theme" note="System follows your Windows setting.">
+            <Row title="Theme">
               <Chips label="Theme" value={preferences.theme} options={THEMES} onChange={(theme) => onChange({ theme })} />
             </Row>
           </Card>
@@ -214,18 +215,15 @@ function Mounting({ status }: { status: MountStatus | null }) {
 
   return (
     <Card id="mounts" title="Mounting drives">
-      <p className="muted stack">
-        Mounting shows a drive as a letter in File Explorer, without copying files to your PC. It needs a free helper
-        called WinFsp.
-      </p>
+      <p className="muted stack">Shows a drive as a letter in File Explorer.</p>
       {status && (
         <div className={status.available ? "helper-box" : "helper-box missing"} role="status">
           <div>
             <strong>{status.available ? "WinFsp is installed" : "WinFsp is not installed"}</strong>
             <p>
               {status.available
-                ? "You can mount any drive from its tab. Mounted drives show a letter such as G:."
-                : "Everything else in Binbo works without it. Install WinFsp to mount drives as letters."}
+                ? "Choose Mount in the Files section"
+                : "A free helper, needed only for this"}
             </p>
           </div>
           {!status.available && (
@@ -283,7 +281,7 @@ function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }
         Version {version}
         {engine.state === "ready" && ` · rclone ${engine.version.replace(/^v/, "")}`}
       </p>
-      <Row title="When a new version is out" note="Binbo looks when it starts and once a day.">
+      <Row title="When a new version is out" note="Checked once a day">
         <Chips
           label="When a new version is out"
           value={autoUpdate ? "auto" : "ask"}
@@ -310,7 +308,7 @@ function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }
         <div className="helper-box" role="status">
           <div>
             <strong>Binbo {update} is out</strong>
-            <p>Binbo can download and install it now. Your drives, pairs and settings stay as they are.</p>
+            <p>Your drives, pairs and settings stay as they are.</p>
           </div>
           <button className="primary" onClick={() => onShowUpdate(update)}>
             Update now
@@ -321,7 +319,7 @@ function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }
       <div className="support">
         <div>
           <strong>Enjoying Binbo?</strong>
-          <p className="muted">It is free and made by one person. A coffee helps keep it going.</p>
+          <p className="muted">Free, and made by one person</p>
         </div>
         <button onClick={() => void run(() => openProjectPage("support"), null)}>
           <Icon name="heart" />
@@ -329,8 +327,7 @@ function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }
         </button>
       </div>
       <p className="muted stack">
-        Binbo talks to its sync engine on this PC only. Your files go only between this PC and Google. To look for
-        updates it asks GitHub for the newest release, and sends nothing about you.
+        Private: your files go only between this PC and your own drives. Updates come from GitHub.
       </p>
     </Card>
   );
@@ -345,12 +342,12 @@ function Card({ id, title, children }: { id: SectionId; title: string; children:
   );
 }
 
-function Row({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+function Row({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <div className="option">
       <div>
         <strong>{title}</strong>
-        <p className="muted">{note}</p>
+        {note && <p className="muted">{note}</p>}
       </div>
       {children}
     </div>

@@ -3,10 +3,10 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
-use crate::error::Result;
+use crate::{error::Result, provider::Provider};
 
 const COLOR_SLOTS: i64 = 4;
 
@@ -56,6 +56,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX sync_jobs_by_pair ON sync_jobs (pair_id, id);
     ",
     "ALTER TABLE accounts ADD COLUMN email TEXT;",
+    // A drive belongs to one combined drive at most.
+    "
+    CREATE TABLE combined_members (
+        member_id   INTEGER PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+        combined_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE
+    );
+    ",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -64,26 +71,40 @@ pub struct Account {
     pub id: i64,
     pub display_name: String,
     pub rclone_remote_name: String,
-    pub provider: String,
+    pub provider: Provider,
     pub color_slot: i64,
     pub created_at: String,
-    /// The Google account signed in to, once Google has said.
+    /// The address signed in with, once the service has said.
     pub email: Option<String>,
+    /// The drives a combined drive is made of. Empty for any other.
+    pub members: Vec<i64>,
 }
 
 const ACCOUNT_COLUMNS: &str =
-    "id, display_name, rclone_remote_name, provider, color_slot, created_at, email";
+    "id, display_name, rclone_remote_name, provider, color_slot, created_at, email, \
+     (SELECT group_concat(member_id) FROM combined_members WHERE combined_id = accounts.id)";
 
 impl Account {
     fn from_row(row: &Row) -> rusqlite::Result<Self> {
+        let provider: String = row.get(3)?;
+        let members: Option<String> = row.get(7)?;
+        let mut members: Vec<i64> = members
+            .iter()
+            .flat_map(|ids| ids.split(','))
+            .filter_map(|id| id.parse().ok())
+            .collect();
+        members.sort_unstable();
         Ok(Self {
             id: row.get(0)?,
             display_name: row.get(1)?,
             rclone_remote_name: row.get(2)?,
-            provider: row.get(3)?,
+            provider: Provider::from_key(&provider).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(error))
+            })?,
             color_slot: row.get(4)?,
             created_at: row.get(5)?,
             email: row.get(6)?,
+            members,
         })
     }
 }
@@ -159,18 +180,41 @@ impl Db {
         Ok(())
     }
 
-    pub fn insert_account(&self, name: &str, remote: &str, provider: &str) -> Result<Account> {
-        let account = self.lock().query_row(
-            &format!(
-                "INSERT INTO accounts (display_name, rclone_remote_name, provider, color_slot)
-                 VALUES (?1, ?2, ?3, coalesce(
-                     (SELECT (color_slot + 1) % ?4 FROM accounts ORDER BY id DESC LIMIT 1), 0))
-                 RETURNING {ACCOUNT_COLUMNS}"
-            ),
-            params![name, remote, provider, COLOR_SLOTS],
-            Account::from_row,
-        )?;
+    pub fn insert_account(&self, name: &str, remote: &str, provider: Provider) -> Result<Account> {
+        Ok(insert_account(&self.lock(), name, remote, provider)?)
+    }
+
+    /// Records a drive made of others, or nothing at all if any step fails.
+    pub fn insert_combined(&self, name: &str, remote: &str, members: &[i64]) -> Result<Account> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        let mut account = insert_account(&transaction, name, remote, Provider::Combined)?;
+        insert_members(&transaction, account.id, members)?;
+        transaction.commit()?;
+        account.members = members.to_vec();
+        account.members.sort_unstable();
         Ok(account)
+    }
+
+    pub fn set_members(&self, id: i64, members: &[i64]) -> Result<()> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM combined_members WHERE combined_id = ?1", [id])?;
+        insert_members(&transaction, id, members)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The combined drive an account is part of.
+    pub fn combined_with(&self, id: i64) -> Result<Option<i64>> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT combined_id FROM combined_members WHERE member_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -190,6 +234,34 @@ impl Db {
         )?;
         Ok(())
     }
+}
+
+fn insert_account(
+    connection: &Connection,
+    name: &str,
+    remote: &str,
+    provider: Provider,
+) -> rusqlite::Result<Account> {
+    connection.query_row(
+        &format!(
+            "INSERT INTO accounts (display_name, rclone_remote_name, provider, color_slot)
+             VALUES (?1, ?2, ?3, coalesce(
+                 (SELECT (color_slot + 1) % ?4 FROM accounts ORDER BY id DESC LIMIT 1), 0))
+             RETURNING {ACCOUNT_COLUMNS}"
+        ),
+        params![name, remote, provider.key(), COLOR_SLOTS],
+        Account::from_row,
+    )
+}
+
+fn insert_members(connection: &Connection, id: i64, members: &[i64]) -> rusqlite::Result<()> {
+    for member in members {
+        connection.execute(
+            "INSERT INTO combined_members (member_id, combined_id) VALUES (?1, ?2)",
+            [*member, id],
+        )?;
+    }
+    Ok(())
 }
 
 fn migrate(connection: &mut Connection) -> Result<()> {
@@ -218,7 +290,7 @@ mod tests {
         let db = db();
         let slots: Vec<i64> = (0..6)
             .map(|n| {
-                db.insert_account(&format!("Drive {n}"), &format!("gd_{n}"), "gdrive")
+                db.insert_account(&format!("Drive {n}"), &format!("gd_{n}"), Provider::Google)
                     .unwrap()
                     .color_slot
             })
@@ -229,15 +301,20 @@ mod tests {
     #[test]
     fn account_names_are_unique_ignoring_case() {
         let db = db();
-        db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        db.insert_account("Personal", "gd_a", Provider::Google)
+            .unwrap();
         assert!(db.account_name_taken("personal", None).unwrap());
-        assert!(db.insert_account("PERSONAL", "gd_b", "gdrive").is_err());
+        assert!(db
+            .insert_account("PERSONAL", "gd_b", Provider::Google)
+            .is_err());
     }
 
     #[test]
     fn an_account_can_be_renamed_and_removed() {
         let db = db();
-        let account = db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        let account = db
+            .insert_account("Personal", "gd_a", Provider::Google)
+            .unwrap();
         assert!(!db.account_name_taken("PERSONAL", Some(account.id)).unwrap());
         db.rename_account(account.id, "PERSONAL").unwrap();
         assert_eq!(
@@ -251,7 +328,9 @@ mod tests {
     #[test]
     fn the_google_address_is_kept_and_forgotten() {
         let db = db();
-        let account = db.insert_account("Personal", "gd_a", "gdrive").unwrap();
+        let account = db
+            .insert_account("Personal", "gd_a", Provider::Google)
+            .unwrap();
         assert_eq!(account.email, None);
         let email = || db.account(account.id).unwrap().unwrap().email;
         db.set_account_email(account.id, Some("me@example.com"))
@@ -259,6 +338,41 @@ mod tests {
         assert_eq!(email().as_deref(), Some("me@example.com"));
         db.set_account_email(account.id, None).unwrap();
         assert_eq!(email(), None);
+    }
+
+    #[test]
+    fn a_drive_belongs_to_one_combined_drive() {
+        let db = db();
+        let ids: Vec<i64> = (0..3)
+            .map(|n| {
+                db.insert_account(&format!("Drive {n}"), &format!("r_{n}"), Provider::Mega)
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        let all = db
+            .insert_combined("All", "cb_1", &[ids[1], ids[0]])
+            .unwrap();
+        assert_eq!(all.members, [ids[0], ids[1]]);
+        assert_eq!(
+            db.account(all.id).unwrap().unwrap().members,
+            [ids[0], ids[1]]
+        );
+        assert_eq!(db.combined_with(ids[0]).unwrap(), Some(all.id));
+        assert_eq!(db.combined_with(ids[2]).unwrap(), None);
+
+        // Nothing is left behind when a member is already taken.
+        assert!(db
+            .insert_combined("Second", "cb_2", &[ids[2], ids[0]])
+            .is_err());
+        assert_eq!(db.accounts().unwrap().len(), 4);
+        assert_eq!(db.combined_with(ids[2]).unwrap(), None);
+
+        db.set_members(all.id, &[ids[1], ids[2]]).unwrap();
+        assert_eq!(db.combined_with(ids[0]).unwrap(), None);
+        db.delete_account(all.id).unwrap();
+        assert_eq!(db.accounts().unwrap().len(), 3);
+        assert_eq!(db.combined_with(ids[1]).unwrap(), None);
     }
 
     #[test]

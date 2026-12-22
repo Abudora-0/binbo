@@ -9,12 +9,14 @@ use crate::{
 };
 
 /// Returns the settings with tidied paths, or why they cannot be used.
-/// `id` is the pair being edited, and `private` is Binbo's own data folder.
+/// `id` is the pair being edited, `private` is Binbo's own data folder, and
+/// `same_drive` tells which accounts reach files of the pair's own.
 pub fn check(
     settings: &Settings,
     id: Option<i64>,
     others: &[Pair],
     private: &Path,
+    same_drive: impl Fn(i64) -> bool,
 ) -> Result<Settings> {
     let local = local_folder(&settings.local_path)?;
     let remote = remote_folder(&settings.remote_path)?;
@@ -69,7 +71,7 @@ pub fn check(
             ));
         }
         if (settings.mode.writes_drive() || theirs.mode.writes_drive())
-            && settings.account_id == theirs.account_id
+            && same_drive(theirs.account_id)
             && remote_overlaps(&remote, &theirs.remote_path)
         {
             return refuse(format!(
@@ -138,7 +140,7 @@ fn local_folder(path: &str) -> Result<PathBuf> {
     Ok(path.components().collect())
 }
 
-/// Drive allows spaces at the ends of a name, so only the slashes are removed.
+/// A drive may allow spaces at the ends of a name, so only the slashes are removed.
 fn remote_folder(path: &str) -> Result<String> {
     let path = if path.trim().is_empty() {
         ""
@@ -146,7 +148,7 @@ fn remote_folder(path: &str) -> Result<String> {
         path.trim_matches('/')
     };
     if !path.is_empty() && path.split('/').any(|part| matches!(part, "" | "." | "..")) {
-        return refuse("That Drive folder path is not valid.");
+        return refuse("That folder path in the drive is not valid.");
     }
     Ok(path.to_owned())
 }
@@ -208,7 +210,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut wanted = settings(folder.path(), "/Thesis/", Mode::OneWayUp);
         wanted.local_path.push('\\');
-        let tidy = check(&wanted, None, &[], private()).unwrap();
+        let tidy = check(&wanted, None, &[], private(), |id| id == 1).unwrap();
         assert_eq!(tidy.local_path, folder.path().display().to_string());
         assert_eq!(tidy.remote_path, "Thesis");
     }
@@ -217,7 +219,7 @@ mod tests {
     fn keeps_spaces_in_drive_folder_names() {
         let folder = tempfile::tempdir().unwrap();
         let wanted = settings(folder.path(), "/University /Notes ", Mode::OneWayUp);
-        let tidy = check(&wanted, None, &[], private()).unwrap();
+        let tidy = check(&wanted, None, &[], private(), |id| id == 1).unwrap();
         assert_eq!(tidy.remote_path, "University /Notes ");
     }
 
@@ -237,7 +239,10 @@ mod tests {
             settings(Path::new(r"C:\Windows\Temp"), "Thesis", Mode::OneWayDown),
         ];
         for case in cases {
-            assert!(check(&case, None, &[], private()).is_err(), "{case:?}");
+            assert!(
+                check(&case, None, &[], private(), |id| id == 1).is_err(),
+                "{case:?}"
+            );
         }
     }
 
@@ -247,14 +252,24 @@ mod tests {
         let inner = folder.path().join("inner");
         std::fs::create_dir(&inner).unwrap();
         let existing = [pair(1, settings(folder.path(), "Backup", Mode::OneWayUp))];
-        let try_new = |new| check(&new, None, &existing, private());
+        let try_new = |new| check(&new, None, &existing, private(), |id| id == 1);
 
         // Two uploads may read the same folder, but not write the same one.
         assert!(try_new(settings(&inner, "Other", Mode::OneWayUp)).is_ok());
         assert!(try_new(settings(&inner, "Backup/sub", Mode::OneWayUp)).is_err());
         assert!(try_new(settings(&inner, "Other", Mode::OneWayDown)).is_err());
+        // On an unrelated drive the same folder is free.
+        let backup = settings(&inner, "Backup", Mode::OneWayUp);
+        assert!(check(&backup, None, &existing, private(), |_| false).is_ok());
         // Editing a pair does not clash with itself.
-        assert!(check(&existing[0].settings, Some(1), &existing, private()).is_ok());
+        assert!(check(
+            &existing[0].settings,
+            Some(1),
+            &existing,
+            private(),
+            |id| id == 1
+        )
+        .is_ok());
     }
 
     #[test]
@@ -262,16 +277,20 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut wanted = settings(folder.path(), "Thesis", Mode::TwoWay);
         wanted.skip_gdocs = false;
-        assert!(check(&wanted, None, &[], private()).unwrap().skip_gdocs);
+        assert!(
+            check(&wanted, None, &[], private(), |id| id == 1)
+                .unwrap()
+                .skip_gdocs
+        );
 
         let whole_drive = settings(folder.path(), "", Mode::TwoWay);
-        assert!(check(&whole_drive, None, &[], private()).is_err());
+        assert!(check(&whole_drive, None, &[], private(), |id| id == 1).is_err());
         let missing = settings(&folder.path().join("gone"), "Thesis", Mode::TwoWay);
-        assert!(check(&missing, None, &[], private()).is_err());
+        assert!(check(&missing, None, &[], private(), |id| id == 1).is_err());
 
         let existing = [pair(1, wanted)];
         let reader = settings(folder.path(), "Other", Mode::OneWayUp);
-        assert!(check(&reader, None, &existing, private()).is_err());
+        assert!(check(&reader, None, &existing, private(), |id| id == 1).is_err());
     }
 
     #[test]

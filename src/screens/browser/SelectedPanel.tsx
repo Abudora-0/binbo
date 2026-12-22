@@ -10,7 +10,8 @@ import { sizeText } from "./FileTable";
 export type Action = "open" | "preview" | "download" | "browser" | "rename" | "move" | "trash";
 
 interface Props {
-  account: Account;
+  /** The drives holding the item. Several only for a folder of a combined drive. */
+  places: Account[];
   entry: Entry | null;
   /** The folder holding it, from the top of the drive. */
   folder: string;
@@ -20,7 +21,7 @@ interface Props {
   onAction: (action: Action) => void;
 }
 
-export function SelectedPanel({ account, entry, folder, count, syncedWith, onAction }: Props) {
+export function SelectedPanel({ places, entry, folder, count, syncedWith, onAction }: Props) {
   return (
     <aside className="selected">
       <div className="selected-card">
@@ -33,13 +34,17 @@ export function SelectedPanel({ account, entry, folder, count, syncedWith, onAct
             </div>
             <dl>
               <div>
-                <dt>Drive</dt>
-                <dd>
-                  <DriveBadge account={account} />
-                  <AccountEmail account={account} wrap />
+                <dt>{places.length > 1 ? "Drives" : "Drive"}</dt>
+                <dd className="places">
+                  {places.map((place) => (
+                    <span key={place.id}>
+                      <DriveBadge account={place} />
+                      <AccountEmail account={place} wrap />
+                    </span>
+                  ))}
                 </dd>
               </div>
-              <div><dt>Folder</dt><dd>{folder ? folder.split("/").join(" / ") : "Top of the drive"}</dd></div>
+              <div><dt>Folder</dt><dd>{folder ? folder.split("/").join(" / ") : "Top level"}</dd></div>
               <div><dt>Size</dt><dd>{sizeText(entry, count)}</dd></div>
               <div><dt>Changed</dt><dd>{formatChanged(entry.modTime)}</dd></div>
             </dl>
@@ -48,7 +53,7 @@ export function SelectedPanel({ account, entry, folder, count, syncedWith, onAct
         ) : (
           <div className="selected-none">
             <Icon name="files" size={34} />
-            <p className="muted">Pick a file or folder to see its details and actions.</p>
+            <p className="muted">Pick a file or folder, or tick several</p>
           </div>
         )}
       </div>
@@ -90,13 +95,10 @@ export function SelectedPanel({ account, entry, folder, count, syncedWith, onAct
           </div>
           <button className="trash" onClick={() => onAction("trash")}>
             <Icon name="trash" />
-            Move to Drive trash
+            Move to trash
           </button>
         </div>
       )}
-      <p className="muted selected-note">
-        Deleted files stay in the Drive trash, so you can get them back. Moving files between two accounts comes later.
-      </p>
     </aside>
   );
 }
@@ -107,7 +109,7 @@ function SyncState({ entry, syncedWith }: { entry: Entry; syncedWith: string | u
     <p className={synced ? "sync-state synced" : "sync-state"}>
       <Icon name="sync" />
       <span>
-        {isNative(entry) ? "Google-native · skipped by sync" : synced ? `Synced with ${syncedWith}` : "Not in a synced pair"}
+        {isNative(entry) ? "Skipped by sync" : synced ? `Synced with ${syncedWith}` : "Not synced"}
       </span>
     </p>
   );

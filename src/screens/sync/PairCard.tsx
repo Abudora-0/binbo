@@ -95,7 +95,7 @@ function History({ pair }: { pair: Pair }) {
           <span>{jobText(job, pair.mode)}</span>
           {job.errorSummary && <span className="error">{job.errorSummary}</span>}
           {job.status === "interrupted" && (
-            <span className="muted">Binbo closed during this run. Sync again to finish it.</span>
+            <span className="muted">Binbo closed during this run. Sync again to finish.</span>
           )}
         </li>
       ))}

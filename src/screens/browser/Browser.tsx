@@ -1,8 +1,8 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createFolder,
-  downloadItem,
+  downloadFile,
   moveItem,
   mountDrive,
   openDrive,
@@ -15,14 +15,25 @@ import {
   type Item,
   type Pair,
 } from "../../api/rclone";
-import { Dialog, NameDialog } from "../../components/Dialog";
+import { runBatch } from "../../batch";
+import { NameDialog } from "../../components/Dialog";
 import { AccountEmail } from "../../components/AccountEmail";
 import { DriveBadge } from "../../components/DriveBadge";
 import { driveStyle } from "../../components/driveStyle";
 import { FolderIcon } from "../../components/FolderIcon";
 import { Icon } from "../../components/Icon";
 import { TransferList } from "../../components/TransferList";
-import { displayName, exportSuffix, isNative, joinPath, previewType, sortEntries } from "../../files";
+import { holdersOf, isCombined } from "../../drives";
+import {
+  displayName,
+  exportSuffix,
+  isNative,
+  joinPath,
+  previewType,
+  sortEntries,
+  type Sort,
+  type SortKey,
+} from "../../files";
 import { plural } from "../../format";
 import type { Mounts } from "../../useMounts";
 import type { Transfers } from "../../useTransfers";
@@ -32,8 +43,14 @@ import { MoveDialog } from "./MoveDialog";
 import { Pager, usePaging } from "./paging";
 import { PreviewDialog } from "./PreviewDialog";
 import { SelectedPanel, type Action } from "./SelectedPanel";
+import { SelectionPanel } from "./SelectionPanel";
+import { TrashDialog } from "./TrashDialog";
 import { useFolder } from "./useFolder";
-import { forgetCounts, useFolderCounts } from "./useFolderCounts";
+import { useFolderCounts } from "./useFolderCounts";
+import { useSelection } from "./useSelection";
+
+/** Enough to get through a long list, without crowding the service. */
+const TRASH_AT_ONCE = 4;
 
 interface Props {
   account: Account;
@@ -44,7 +61,7 @@ interface Props {
   /** Changes when something outside this screen altered the drive. */
   revision: number;
   transfers: Transfers;
-  /** The folder pairs on this drive. */
+  /** The folder pairs that reach this drive. */
   pairs: Pair[];
   mounts: Mounts;
   /** Set once the user has moved between folders, so the keyboard keeps its place. */
@@ -53,41 +70,85 @@ interface Props {
   onChanged: () => void;
 }
 
-type Open = { dialog: "new-folder" | "mount" } | { dialog: "rename" | "move" | "trash"; entry: Entry } | null;
+type Open =
+  | { dialog: "new-folder" | "mount" }
+  | { dialog: "rename"; entry: Entry }
+  | { dialog: "move" | "trash"; entries: Entry[] }
+  | null;
+
+/** Kept from one folder to the next, as each folder is a fresh screen. */
+let lastSort: Sort = { by: "name", descending: false };
 
 export function Browser(props: Props) {
   const { account, accounts, free, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged } = props;
-  const { entries, error, loading } = useFolder(account.id, path, revision);
-  const rows = useMemo(
-    // Drive allows two items with one name, so rows are told apart by id.
-    () => sortEntries(entries ?? []).map((entry, index) => ({ key: entry.id ?? `${entry.name}:${index}`, entry })),
-    [entries],
-  );
+  const { entries, missing, error, loading } = useFolder(account.id, path, revision);
+  const [sort, setSort] = useState(lastSort);
+  const [wanted, setWanted] = useState("");
+  const rows = useMemo(() => {
+    const words = wanted.trim().toLowerCase();
+    return (
+      sortEntries(entries ?? [], sort)
+        .filter((entry) => displayName(entry).toLowerCase().includes(words))
+        // A name can be there twice, and two services can use the same id.
+        .map((entry) => ({ key: `${entry.drives[0]}:${entry.isDir}:${entry.id ?? entry.name}`, entry }))
+    );
+  }, [entries, sort, wanted]);
   const paging = usePaging(`${account.id}:${path}`, rows);
   // Only folders on screen are counted, as each count is a Drive request.
   const onScreen = useMemo(() => paging.visible.map((row) => row.entry), [paging.visible]);
   const countOf = useFolderCounts(account.id, path, onScreen);
   const list = useRef<HTMLDivElement>(null);
-  const [focused, setFocused] = useState<string | null>(null);
+  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const selection = useSelection(keys);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Open>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [mounting, setMounting] = useState(false);
+  /** How far a change to several items has come. */
+  const [done, setDone] = useState(0);
+  const stopped = useRef(false);
 
-  const selected = rows.find((row) => row.key === focused)?.entry ?? null;
+  const chosen = rows.filter((row) => selection.picked.has(row.key));
+  const chosenEntries = chosen.map((row) => row.entry);
+  const only = chosen.length === 1 ? chosen[0]! : null;
   const segments = path.split("/").filter(Boolean);
   const title = segments.at(-1) ?? account.displayName;
   const mount = mounts.of(account.id);
+  const parts = isCombined(account) ? holdersOf(account, accounts) : null;
+  /** The drives an item is on, which for a combined drive are some of its parts. */
+  const placesOf = (entry: Entry) => parts?.filter((part) => entry.drives.includes(part.id)) ?? [account];
+  const placesOfAll = (some: Entry[]) =>
+    parts?.filter((part) => some.some((entry) => entry.drives.includes(part.id))) ?? [account];
   const itemOf = (entry: Entry): Item => {
-    const twins = rows.filter((row) => row.entry.name === entry.name && row.entry.isDir === entry.isDir);
+    // Looked for in the whole folder, whatever the filter leaves on screen.
+    const twins = (entries ?? []).filter((other) => other.name === entry.name && other.isDir === entry.isDir);
     // A shared name is picked by id, as a path would not say which one is meant.
     const id = twins.length > 1 ? entry.id : null;
-    return { parent: path, name: entry.name, isDir: entry.isDir, ...(id && { id }) };
+    return { parent: path, name: entry.name, isDir: entry.isDir, drives: entry.drives, ...(id && { id }) };
   };
   const pairOf = (entry: Entry) => {
     const itemPath = joinPath(path, entry.name);
-    return pairs.find(({ remotePath }) => !remotePath || itemPath === remotePath || itemPath.startsWith(`${remotePath}/`));
+    return pairs.find(({ accountId, remotePath }) => {
+      // A pair on one part says nothing about what is on another.
+      if (account.members.includes(accountId) && !entry.drives.includes(accountId)) return false;
+      return !remotePath || itemPath === remotePath || itemPath.startsWith(`${remotePath}/`);
+    });
   };
+
+  useEffect(() => {
+    function keyDown(event: KeyboardEvent) {
+      const typing = event.target instanceof HTMLInputElement && event.target.type !== "checkbox";
+      if (typing || document.querySelector("dialog[open]")) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        selection.all();
+      } else if (event.key === "Escape") {
+        selection.clear();
+      }
+    }
+    window.addEventListener("keydown", keyDown);
+    return () => window.removeEventListener("keydown", keyDown);
+  });
 
   const openFolder = (entry: Entry) => entry.isDir && onNavigate(joinPath(path, entry.name));
 
@@ -106,20 +167,20 @@ export function Browser(props: Props) {
       if (picked) transfers.upload(account.id, path, picked);
     });
 
-  const reread = () => {
-    forgetCounts(account.id);
-    onChanged();
-  };
-
   const download = (entry: Entry) =>
     attempt(async () => {
-      const destination = entry.isDir
-        ? await open({ directory: true, title: `Choose where to put ${entry.name}` })
-        : await save({ defaultPath: entry.name });
+      if (entry.isDir) return downloadAll([entry]);
+      const destination = await save({ defaultPath: entry.name });
       if (!destination) return;
-      const { job, name } = await downloadItem(account.id, itemOf(entry), destination);
+      const { job, name } = await downloadFile(account.id, itemOf(entry), destination);
       transfers.add({ job, name, accountId: account.id, direction: "download" });
     });
+
+  async function downloadAll(entries: Entry[]) {
+    const what = entries.length === 1 ? entries[0]!.name : plural(entries.length, "item");
+    const folder = await open({ directory: true, title: `Choose where to put ${what}` });
+    if (folder) transfers.download(account.id, entries.map(itemOf), folder);
+  }
 
   const showInBrowser = (entry: Entry) => void attempt(() => openInBrowser(entry.id!));
 
@@ -133,17 +194,19 @@ export function Browser(props: Props) {
   /** Keeps the list on the file being looked at. */
   function showPreview(key: string) {
     setPreviewing(key);
-    setFocused(key);
+    selection.only(key);
     paging.goTo(Math.floor(rows.findIndex((row) => row.key === key) / paging.size));
   }
 
   function act(action: Action) {
-    if (!selected) return;
-    if (action === "open") openFolder(selected);
-    else if (action === "preview") setPreviewing(focused);
-    else if (action === "download") void download(selected);
-    else if (action === "browser") showInBrowser(selected);
-    else setDialog({ dialog: action, entry: selected });
+    if (!only) return;
+    const { key, entry } = only;
+    if (action === "open") openFolder(entry);
+    else if (action === "preview") setPreviewing(key);
+    else if (action === "download") void download(entry);
+    else if (action === "browser") showInBrowser(entry);
+    else if (action === "rename") setDialog({ dialog: action, entry });
+    else setDialog({ dialog: action, entries: [entry] });
   }
 
   const remount = async (work: () => Promise<unknown>) => {
@@ -163,12 +226,54 @@ export function Browser(props: Props) {
     try {
       await work;
     } finally {
-      reread();
+      onChanged();
     }
   }
 
+  /** Changes every item, and leaves the dialog open on those that could not be. */
+  async function changeAll(
+    dialog: "move" | "trash",
+    entries: Entry[],
+    atOnce: number,
+    work: (item: Item) => Promise<unknown>,
+  ) {
+    stopped.current = false;
+    setDone(0);
+    // Worked out up front, as the list may reload meanwhile.
+    const items = entries.map((entry) => ({ entry, item: itemOf(entry) }));
+    const { left, failure } = await runBatch(
+      items,
+      atOnce,
+      ({ item }) => work(item),
+      setDone,
+      () => stopped.current,
+    );
+    onChanged();
+    if (left.length === 0) return;
+    if (entries.length === 1 && failure) throw failure.reason;
+    setDialog({ dialog, entries: left.map(({ entry }) => entry) });
+    const count = `${left.length} of ${plural(entries.length, "item")} not moved.`;
+    throw failure ? `${count} ${displayName(failure.item.entry)}: ${failure.reason}` : count;
+  }
+
+  /** The parts of a dialog that changes `entries` which show how it is going. */
+  const workOn = (entries: Entry[]) => ({
+    onClose: () => setDialog(null),
+    ...(entries.length > 1 && {
+      busyLabel: `${done} of ${entries.length}`,
+      onStop: () => {
+        stopped.current = true;
+      },
+    }),
+  });
+
+  const sortBy = (by: SortKey) => {
+    lastSort = { by, descending: sort.by === by && !sort.descending };
+    setSort(lastSort);
+    paging.goTo(0);
+  };
+
   const turnTo = (page: number) => {
-    setFocused(null);
     // Under the navigation bar counts as out of sight, which the scroll margin covers.
     const rows = list.current!;
     if (rows.getBoundingClientRect().top < parseFloat(getComputedStyle(rows).scrollMarginTop)) rows.scrollIntoView();
@@ -203,16 +308,15 @@ export function Browser(props: Props) {
               <Icon name="folderPlus" />
               New folder
             </button>
-            <button onClick={reread} disabled={loading}>
-              <Icon name="refresh" />
-              Refresh
-            </button>
             {mounts.status && !mount && (
               <button onClick={() => setDialog({ dialog: "mount" })}>
                 <Icon name="mount" />
                 Mount
               </button>
             )}
+            <button className="round" onClick={onChanged} disabled={loading} aria-label="Refresh" title="Refresh">
+              <Icon name="refresh" />
+            </button>
           </div>
         </div>
 
@@ -223,8 +327,8 @@ export function Browser(props: Props) {
           {segments.length > 0 && <DriveBadge account={account} />}
           <AccountEmail account={account} />
           <span className="muted">
-            {entries ? `${plural(rows.length, "item")} here · ` : ""}
-            {free} on this drive
+            {entries ? `${plural(entries.length, "item")} · ` : ""}
+            {free}
           </span>
         </p>
         {mount && (
@@ -241,46 +345,99 @@ export function Browser(props: Props) {
         <TransferList transfers={transfers} accounts={accounts} />
 
         {error && <p className="error" role="alert">{error}</p>}
+        {missing.length > 0 && (
+          <div className="notice missing-notice" role="alert">
+            <Icon name="warning" size={18} />
+            <span>
+              {missing.map(({ accountId, reason }) => (
+                <span key={accountId} title={reason}>
+                  <strong>{accounts.find((each) => each.id === accountId)?.displayName}</strong> did not answer, so its
+                  files are not shown.{" "}
+                </span>
+              ))}
+            </span>
+            <button onClick={onChanged} disabled={loading}>Try again</button>
+          </div>
+        )}
+        {entries && entries.length > 0 && (
+          <div className="list-tools">
+            <label className="filter">
+              <Icon name="search" />
+              <input
+                type="search"
+                value={wanted}
+                onChange={(event) => {
+                  setWanted(event.target.value);
+                  selection.clear();
+                  paging.goTo(0);
+                }}
+                placeholder="Find in this folder"
+                aria-label="Find in this folder"
+                spellCheck={false}
+              />
+            </label>
+            <span className="muted" role="status">
+              {chosen.length > 0 && `${chosen.length} of ${rows.length} selected`}
+            </span>
+            {chosen.length > 0 && <button onClick={selection.clear}>Clear</button>}
+            <button onClick={selection.all} disabled={chosen.length === rows.length}>
+              <Icon name="selectAll" />
+              Select all
+            </button>
+          </div>
+        )}
         {!entries && !error && <Placeholder />}
-        {entries && rows.length === 0 && (
+        {entries && entries.length > 0 && rows.length === 0 && <p className="muted no-match">No match here.</p>}
+        {entries?.length === 0 && (
           <div className="empty">
             <FolderIcon slot={account.colorSlot} size={72} />
             <strong>This folder is empty</strong>
-            <span className="muted">Upload files here, or make a new folder.</span>
           </div>
         )}
         {rows.length > 0 && (
           <div ref={list} className="file-list">
             <FileTable
               rows={paging.visible}
-              focused={focused}
+              total={rows.length}
+              selection={selection}
               countOf={countOf}
+              parts={parts}
+              sort={sort}
+              onSort={sortBy}
               takeFocus={takeFocus}
-              onFocus={setFocused}
               onOpen={activate}
               onUp={segments.length > 0 ? () => onNavigate(segments.slice(0, -1).join("/")) : undefined}
             />
             <p className="muted file-foot">
-              {countText(paging.start, paging.visible.length, rows.length)} · Double-click a folder to open it, or a file to
-              preview it
+              {countText(paging.start, paging.visible.length, rows.length)}
             </p>
             <Pager paging={{ ...paging, goTo: turnTo }} />
           </div>
         )}
       </div>
 
-      <SelectedPanel
-        account={account}
-        entry={selected}
-        folder={path}
-        count={selected ? countOf(selected.name) : undefined}
-        syncedWith={selected ? pairOf(selected)?.localPath : undefined}
-        onAction={act}
-      />
+      {chosen.length > 1 ? (
+        <SelectionPanel
+          entries={chosenEntries}
+          places={placesOfAll(chosenEntries)}
+          onDownload={() => void attempt(() => downloadAll(chosenEntries.filter((entry) => !isNative(entry))))}
+          onMove={() => setDialog({ dialog: "move", entries: chosenEntries })}
+          onTrash={() => setDialog({ dialog: "trash", entries: chosenEntries })}
+        />
+      ) : (
+        <SelectedPanel
+          places={only ? placesOf(only.entry) : [account]}
+          entry={only?.entry ?? null}
+          folder={path}
+          count={only ? countOf(only.entry.name) : undefined}
+          syncedWith={only ? pairOf(only.entry)?.localPath : undefined}
+          onAction={act}
+        />
+      )}
 
       {previewing && (
         <PreviewDialog
-          account={account}
+          accountOf={(entry) => placesOf(entry)[0] ?? account}
           folder={path}
           rows={rows}
           current={previewing}
@@ -319,25 +476,24 @@ export function Browser(props: Props) {
         <MoveDialog
           accountId={account.id}
           driveName={account.displayName}
-          item={itemOf(dialog.entry)}
-          onMove={(destination) => change(moveItem(account.id, itemOf(dialog.entry), destination))}
-          onClose={() => setDialog(null)}
+          parent={path}
+          items={dialog.entries.map(itemOf)}
+          // One at a time, as each may need the same missing folder made first.
+          onMove={(destination) =>
+            changeAll("move", dialog.entries, 1, (item) => moveItem(account.id, item, destination))
+          }
+          {...workOn(dialog.entries)}
         />
       )}
       {dialog?.dialog === "trash" && (
-        <Dialog
-          title="Move to Drive trash?"
-          submitLabel="Move to trash"
-          tone="trash"
-          onSubmit={() => change(trashItem(account.id, itemOf(dialog.entry)))}
-          onClose={() => setDialog(null)}
-        >
-          <p>
-            <strong>{displayName(dialog.entry)}</strong>
-            {dialog.entry.isDir ? " and everything inside it" : ""} will move to the Drive trash of {account.displayName}.
-          </p>
-          <p className="muted">You can restore it on drive.google.com.</p>
-        </Dialog>
+        <TrashDialog
+          entries={dialog.entries}
+          places={placesOfAll(dialog.entries)}
+          onSubmit={() =>
+            changeAll("trash", dialog.entries, TRASH_AT_ONCE, (item) => trashItem(account.id, item))
+          }
+          {...workOn(dialog.entries)}
+        />
       )}
     </section>
   );
