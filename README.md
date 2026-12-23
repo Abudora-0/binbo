@@ -9,7 +9,8 @@
 <p align="center">
   <a href="https://binbo-drive.vercel.app">Website</a> |
   <a href="https://binbo-drive.vercel.app/download">Download for Windows</a> |
-  <a href="https://binbo-drive.vercel.app/setup">Setup guide</a>
+  <a href="https://binbo-drive.vercel.app/docs">Docs</a> |
+  <a href="https://binbo-drive.vercel.app/setup">Google setup</a>
 </p>
 
 <p align="center">
@@ -21,11 +22,23 @@
   <img src="https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white" alt="TypeScript 7">
   <img src="https://img.shields.io/badge/rclone-1.74.3-1f7a45" alt="rclone 1.74.3">
   <img src="https://img.shields.io/badge/price-free-f2b705" alt="Free">
+  <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="MIT license">
 </p>
 
 <p align="center">
   <code>google-drive</code> <code>mega</code> <code>pcloud</code> <code>box</code> <code>rclone</code> <code>tauri</code> <code>rust</code> <code>react</code>
   <code>windows</code> <code>file-sync</code> <code>backup</code> <code>multi-account</code> <code>desktop-app</code>
+</p>
+
+<p align="center">
+  <b>English</b> |
+  <a href="docs/i18n/README.ur.md">اردو</a> |
+  <a href="docs/i18n/README.hi.md">हिन्दी</a> |
+  <a href="docs/i18n/README.es.md">Español</a> |
+  <a href="docs/i18n/README.zh-CN.md">简体中文</a> |
+  <a href="docs/i18n/README.ar.md">العربية</a> |
+  <a href="docs/i18n/README.fr.md">Français</a> |
+  <a href="docs/i18n/README.pt-BR.md">Português</a>
 </p>
 
 Binbo is for people with a personal Drive, a university one, a work one, and no wish to keep
@@ -59,8 +72,7 @@ them, and keep folders on your PC in step with folders in a drive.
 
 ## Install
 
-Download the installer from [the website](https://binbo-drive.vercel.app/#download) or from this
-repository's releases. It installs for the current user without admin rights and includes rclone.
+[Download the installer](https://binbo-drive.vercel.app/download) (22 MB) and open it. It installs for the current user without admin rights and includes rclone.
 The installer is not code signed yet, so Windows SmartScreen warns you the first time. Choose
 "More info", then "Run anyway".
 
@@ -73,7 +85,17 @@ without asking, which it does when no sync or transfer is running and no drive i
 Versions up to 1.1.0 have to be updated by running the newer installer once. Uninstalling keeps your drives, pairs and settings unless you
 tick the box to delete the application data. Entries in Windows Credential Manager stay either way.
 
-## How it behaves
+## How it works
+
+Binbo is the window, and [rclone](https://rclone.org/) moves the files.
+
+1. You sign in to each service. The sign-ins are kept in an encrypted rclone config on your PC, and the password for that config is in Windows Credential Manager.
+2. Binbo asks rclone for file lists and free space, and shows each drive in its own tab.
+3. When you pair a folder with a drive, Binbo first does a dry run and lists every file it would add, update or remove. Nothing changes until you approve it.
+4. After that, the pair syncs by hand, every hour or every day. If a sync would remove more than 20% of the pair, it stops and asks.
+5. Removed files go to the trash of the drive or to the Recycle Bin.
+
+## Details
 
 ### Services
 
@@ -223,6 +245,10 @@ node scripts/site.mjs
 | `site/` | Landing page, setup guide, privacy policy and support page |
 
 The build spec and milestones are in [docs/SPEC.md](docs/SPEC.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to send one, and the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. Please report security problems the way [SECURITY.md](SECURITY.md) describes.
 
 ## Support
 
