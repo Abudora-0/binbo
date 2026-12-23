@@ -18,7 +18,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{client::Client, config};
+use super::{binaries::Binaries, client::Client, config};
 use crate::{
     error::{Error, Result},
     platform,
@@ -30,13 +30,15 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(3);
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const MAX_CRASHES: usize = 5;
+/// By then a downloaded rclone has had its chance.
+const CRASHES_BEFORE_FALLBACK: usize = 3;
 
 const SERVING_PREFIX: &str = "Serving remote control on ";
 
 pub type PasswordSource = Box<dyn Fn() -> Result<String> + Send + Sync>;
 
 pub struct Launch {
-    pub binary: PathBuf,
+    pub binaries: Binaries,
     pub config: PathBuf,
     pub password: PasswordSource,
 }
@@ -111,6 +113,10 @@ impl Engine {
     /// cannot report. The caller spawns it and ties it to our lifetime.
     pub fn command(&self) -> Result<Command> {
         isolated_command(&self.launch, &(self.launch.password)()?)
+    }
+
+    pub fn binaries(&self) -> &Binaries {
+        &self.launch.binaries
     }
 
     pub fn status(&self) -> Status {
@@ -194,6 +200,9 @@ async fn supervise(
                 let now = Instant::now();
                 crashes.push_back(now);
                 crashes.retain(|at| now.duration_since(*at) < CRASH_WINDOW);
+                if crashes.len() == CRASHES_BEFORE_FALLBACK && launch.binaries.give_up_current() {
+                    crashes.clear();
+                }
                 if crashes.len() >= MAX_CRASHES {
                     publish(Status::Failed { reason }, None);
                     None
@@ -233,6 +242,18 @@ async fn supervise(
     }
 }
 
+/// rclone leaves 100 ms between calls to Google, which has many small files queue up.
+/// It still backs off when Google asks. Larger chunks mean fewer stops in a large file.
+const GOOGLE_PACE: [&str; 3] = [
+    "--drive-pacer-min-sleep=10ms",
+    "--drive-pacer-burst=200",
+    "--drive-chunk-size=16M",
+];
+
+/// Koofr turns away faster bursts, and rclone takes that for a failure. The numbers
+/// are the ones Koofr recommends.
+const REQUEST_LIMIT: [&str; 2] = ["--tpslimit=40", "--tpslimit-burst=1"];
+
 struct Process {
     child: Child,
     client: Client,
@@ -241,8 +262,9 @@ struct Process {
 
 impl Process {
     async fn spawn(launch: &Launch) -> Result<Self> {
+        let binary = launch.binaries.choose().await;
         let password = (launch.password)()?;
-        config::ensure_encrypted(&launch.binary, &launch.config, &password).await?;
+        config::ensure_encrypted(&binary, &launch.config, &password).await?;
 
         let user = random::hex::<16>()?;
         let secret = random::hex::<32>()?;
@@ -297,20 +319,17 @@ impl Process {
 }
 
 fn isolated_command(launch: &Launch, password: &str) -> Result<Command> {
-    let mut command = Command::new(&launch.binary);
+    let mut command = Command::new(launch.binaries.current());
     command
         .arg("--config")
         .arg(&launch.config)
         // Files on their way to a mounted drive wait here.
         .arg("--cache-dir")
         .arg(launch.config.with_file_name("cache"))
-        .args(["--ask-password=false", "--drive-use-trash=true"]);
-    // Settings from the user's own rclone setup must not leak into ours.
-    for (name, _) in env::vars_os() {
-        if name.to_string_lossy().starts_with("RCLONE_") {
-            command.env_remove(name);
-        }
-    }
+        .args(["--ask-password=false", "--drive-use-trash=true"])
+        .args(GOOGLE_PACE)
+        .args(REQUEST_LIMIT);
+    without_rclone_settings(&mut command);
     command
         .env("RCLONE_CONFIG_PASS", password)
         .stdin(Stdio::null())
@@ -319,6 +338,15 @@ fn isolated_command(launch: &Launch, password: &str) -> Result<Command> {
         .kill_on_drop(true);
     platform::current().prepare_child(&mut command);
     Ok(command)
+}
+
+/// Settings from the user's own rclone setup must not leak into ours.
+pub(super) fn without_rclone_settings(command: &mut Command) {
+    for (name, _) in env::vars_os() {
+        if name.to_string_lossy().starts_with("RCLONE_") {
+            command.env_remove(name);
+        }
+    }
 }
 
 /// Reads startup output until rclone announces the port it picked.

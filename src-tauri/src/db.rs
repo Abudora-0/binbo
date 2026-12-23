@@ -226,6 +226,15 @@ impl Db {
             .optional()?)
     }
 
+    /// How long ago a date like 2026-12-09 was. None when it is not a date.
+    pub fn days_since(&self, date: &str) -> Result<Option<f64>> {
+        Ok(self
+            .lock()
+            .query_row("SELECT julianday('now') - julianday(?1)", [date], |row| {
+                row.get(0)
+            })?)
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.lock().execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)

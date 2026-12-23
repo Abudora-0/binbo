@@ -1,7 +1,7 @@
 # Binbo: Build Spec (v1)
 
 ## 1. What Binbo is
-A lightweight, fast, reliable Windows desktop app that manages several cloud drives in one place (Google Drive, MEGA, pCloud and Box): browse them, see storage, show several as one, and keep local folders in step with folders in them. It is a GUI on top of rclone. It is NOT a new sync engine.
+A lightweight, fast, reliable Windows desktop app that manages several cloud drives in one place (Google Drive, MEGA, Koofr and Filen): browse them, see storage, show several as one, and keep local folders in step with folders in them. It is a GUI on top of rclone. It is NOT a new sync engine.
 
 Personal-use project first. Non-goals for v1: collaboration features, Google Docs/Sheets editing or export, cross-account search, mobile, web version.
 
@@ -23,7 +23,9 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - If rclone crashes, restart it and surface an error.
 - For Google, the user supplies their OWN Google OAuth client ID and secret (Settings), never rclone's shared default.
 - Sign-in runs as a one-off `rclone authorize`, with the client in its environment, and the token it prints is saved through the rc API. Google refuses embedded webviews, so the link opens in the user's own browser: as a small window over Binbo when the default browser can open one (Chrome, Edge, Brave, Vivaldi), otherwise as a normal tab. Closing that window cancels the sign-in. The page shown at the end is Binbo's own (`sign_in_page.html`).
-- Accounts have a `provider`: "gdrive", "mega", "pcloud", "box", or "combined". pCloud and Box sign in through rclone's registered app. MEGA has no sign-in page, so its email, password and optional two-step code are typed in Binbo and kept in the encrypted rclone config.
+- Accounts have a `provider`: "gdrive", "mega", "koofr", "filen", or "combined". Only Google has a sign-in page. For the others the details are typed in Binbo and kept in the encrypted rclone config: email, password and an optional two-step code for MEGA and Filen, email and an app password for Koofr. rclone wants an API key for Filen, which `filen.rs` gets by signing in the way Filen's own apps do. "pcloud" and "box" were offered in 1.4.0 only: a drive added then keeps working, but cannot be added or signed in again.
+- One rclone engine serves every drive, limited to 40 requests a second without bursts, which is what Koofr asks for.
+- Uploads look at the destination folder and the free space at most every 5 seconds, not before each file (`Uploads` in `combined.rs`).
 - A combined drive is a list of member accounts. Browsing and changes ask each member and merge the answers (`combined.rs`), because rclone's `union` does not say which drive holds a file and is silent about one that does not answer. Syncing uses `union`, through a connection string, after checking that every member answers. A mounted combined drive uses it without that check, so a member that goes quiet just disappears from the letter; the mount dialog says so.
 
 ## 5. Data model (SQLite)
@@ -173,6 +175,7 @@ All screens: a dark navigation bar that stays at the top, with the mark + "binbo
 - With several picked, the right column shows how many, their size and drives, and offers Download, Move to… and Move to trash. Changes carry on past an item that fails and can be stopped; the dialog then stays open on what is left. Downloads go into a chosen folder through the transfer queue, each under a name nothing there has.
 - A folder of a combined drive that holds a file with the same path on two drives is not downloaded whole, as the copy has room for one of them. Going down, a sync takes one and the review says how many there are.
 - Moving between accounts is v1.x.
+- **Trash:** a button in the toolbar opens the drive's trash in place of its files, with the same list, filter and selection, and one action, Restore. Nothing there deletes for good. Google Drive and Koofr are asked directly (`trash.rs`). MEGA and Filen get a line with a button to their site. A combined drive shows the trash of all its parts. Only what was trashed itself is listed, not what went along inside a folder. Google does not say when a file was trashed, so its date is the last change; Koofr gives the date of deletion.
 
 ### 9.2 New folder pair
 Four numbered cards (numbers in accent color, Young Serif):
@@ -232,9 +235,16 @@ Tauri's updater, reading `latest.json` from the latest GitHub release. The insta
 - **Update by itself:** installs when no sync, transfer or sign-in is running, and only just after starting or while the window is hidden. A Binbo that was hidden in the tray comes back hidden. It asks instead if a drive is mounted, or if that version was already tried and did not take.
 - rclone is stopped before the installer runs, since the installer replaces it.
 
+**rclone** keeps itself current between releases of Binbo (`engine_update.rs`), whatever the choice above:
+- Once a day the bundled rclone is asked for the newest stable release (`selfupdate --check`). It is taken when it is newer, has the same major version, is at least 7 days old and has not failed here before.
+- `selfupdate --output` downloads it into the data folder and checks its signature. The bundled file is never replaced.
+- It then has to pass a trial on throwaway folders: start, know every option Binbo sets, upload, list and read on a combined drive, a one-way and a two-way sync, and the start of a sign-in. No account is touched. One that fails is not tried again.
+- The newest of the bundled and downloaded ones is chosen each time the engine starts. A running engine is only restarted for it while the window is hidden, nothing is working and no drive is mounted.
+- A downloaded one that stops three times within a minute is dropped, and the bundled one takes over.
+
 ## 10. Features by phase
 **v1 (build now):** everything in section 9; account add/remove; per-drive storage and a combined free-space total; file browser actions; folder pairs with dry run; one-way and opt-in two-way; sync progress, history and cancel; tray and background sync; mounting with WinFsp detection; autostart.
-**v1.x (do not build yet, do not block):** cross-account search (SQLite FTS5 index from `rclone lsjson -R`), duplicate finder using Drive hashes, move/copy between accounts, storage balancer, ignore rules, trash and recovery view, more rclone providers.
+**v1.x (do not build yet, do not block):** cross-account search (SQLite FTS5 index from `rclone lsjson -R`), duplicate finder using Drive hashes, move/copy between accounts, storage balancer, ignore rules, more rclone providers.
 
 ## 11. Performance targets
 - Idle RAM (app + rclone) under about 100 MB with 3 accounts connected.

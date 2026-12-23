@@ -5,9 +5,12 @@ mod db;
 mod desktop;
 mod diagnostics;
 pub mod drive;
+pub mod engine_update;
 pub mod error;
+mod filen;
 pub mod google;
 mod identity;
+mod koofr;
 mod mounts;
 mod platform;
 mod preferences;
@@ -18,6 +21,7 @@ mod random;
 pub mod rclone;
 pub mod sign_in;
 pub mod sync;
+mod trash;
 mod tray;
 mod updates;
 
@@ -31,6 +35,7 @@ use crate::{
     db::Db,
     mounts::Mounts,
     rclone::{
+        binaries::Binaries,
         config,
         engine::{Engine, Launch},
     },
@@ -89,6 +94,9 @@ pub fn run() {
             commands::rename_item,
             commands::move_item,
             commands::trash_item,
+            commands::list_trash,
+            commands::restore_item,
+            commands::open_trash_page,
             commands::upload_file,
             commands::download_file,
             commands::download_into,
@@ -157,11 +165,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let db = Arc::new(Db::open(&data.join("binbo.db"))?);
 
     // The sidecar is installed next to our own executable.
-    let binary = std::env::current_exe()?.with_file_name(platform::current().rclone_file_name());
+    let installed = std::env::current_exe()?.with_file_name(platform::current().rclone_file_name());
     let config_path = data.join("rclone.conf");
     let password_path = config_path.clone();
     let (engine, supervisor) = Engine::new(Launch {
-        binary,
+        // Newer ones go elsewhere, as the installer looks after that folder.
+        binaries: Binaries::new(installed, data.join("engine")),
         config: config_path,
         password: Box::new(move || config::stored_password(&password_path)),
     });
@@ -180,6 +189,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     // A development build is not a release to be replaced.
     if !cfg!(debug_assertions) {
         updates::run_schedule(app.handle().clone());
+        engine_update::run_schedule(app.handle().clone());
     }
     Ok(())
 }

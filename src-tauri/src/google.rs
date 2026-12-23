@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use reqwest::{header::RANGE, StatusCode, Url};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
@@ -21,6 +21,8 @@ const ID_SUFFIX: &str = ".apps.googleusercontent.com";
 const CHANGE_TIMEOUT: Duration = Duration::from_secs(30);
 const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
 const FILE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Enough for 20,000 items. A trashed folder's own files count too.
+const MAX_TRASH_PAGES: usize = 20;
 
 pub struct Credentials {
     pub id: String,
@@ -106,6 +108,8 @@ pub enum Change {
     /// Into the folder with this id, or the top of the drive.
     Move(Option<String>),
     Trash,
+    /// Out of the trash, to where it was.
+    Restore,
 }
 
 /// Changes one item picked by its Drive id. `None` when the token is no longer accepted.
@@ -123,6 +127,10 @@ pub async fn change_file(access_token: &str, file: &str, change: &Change) -> Res
     let body = match change {
         Change::Rename(name) => json!({ "name": name }),
         Change::Trash => json!({ "trashed": true }),
+        Change::Restore => {
+            url.query_pairs_mut().append_pair("fields", "trashed");
+            json!({ "trashed": false })
+        }
         Change::Move(to) => {
             let Some(item) = fetch(&client, access_token, item_url(id, "fields=parents")?).await?
             else {
@@ -156,8 +164,81 @@ pub async fn change_file(access_token: &str, file: &str, change: &Change) -> Res
     if response.status() == StatusCode::UNAUTHORIZED {
         return Ok(None);
     }
-    response.error_for_status().map_err(failed)?;
+    let response = response.error_for_status().map_err(failed)?;
+    if *change == Change::Restore {
+        let item: Value = response.json().await.map_err(failed)?;
+        if item["trashed"] == true {
+            return Err(Error::Invalid(
+                "The folder it was in is in the trash too. Restore that folder.".into(),
+            ));
+        }
+    }
     Ok(Some(()))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashedFile {
+    pub id: String,
+    pub name: String,
+    pub mime_type: String,
+    /// Google sends it as text. Folders have none.
+    pub size: Option<String>,
+    /// Google does not say when a file in My Drive was put in the trash.
+    pub modified_time: Option<String>,
+    /// False for what only went along with its folder.
+    #[serde(default)]
+    explicitly_trashed: bool,
+}
+
+/// What the user put in the trash, and whether there is more than Binbo reads.
+/// `None` when the token is no longer accepted.
+pub async fn trash(access_token: &str) -> Result<Option<(Vec<TrashedFile>, bool)>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        #[serde(default)]
+        files: Vec<TrashedFile>,
+        next_page_token: Option<String>,
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(CHANGE_TIMEOUT)
+        .build()
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    let mut files = Vec::new();
+    let mut next: Option<String> = None;
+    for _ in 0..MAX_TRASH_PAGES {
+        let url = trash_url(next.as_deref())?;
+        let Some(page) = fetch(&client, access_token, url).await? else {
+            return Ok(None);
+        };
+        let page: Page = serde_json::from_value(page)
+            .map_err(|error| Error::Invalid(format!("Google sent an odd answer: {error}")))?;
+        files.extend(
+            page.files
+                .into_iter()
+                .filter(|file| file.explicitly_trashed),
+        );
+        next = page.next_page_token;
+        if next.is_none() {
+            return Ok(Some((files, false)));
+        }
+    }
+    Ok(Some((files, true)))
+}
+
+fn trash_url(page: Option<&str>) -> Result<Url> {
+    let fields = "nextPageToken,files(id,name,mimeType,size,modifiedTime,explicitlyTrashed)";
+    let mut url = Url::parse(FILES_URL).map_err(|error| Error::Invalid(error.to_string()))?;
+    url.query_pairs_mut()
+        // Only the owner of a file can put it in the trash or take it out.
+        .append_pair("q", "trashed = true and 'me' in owners")
+        .append_pair("orderBy", "recency desc")
+        .append_pair("pageSize", "1000")
+        .append_pair("fields", fields)
+        .extend_pairs(page.map(|page| ("pageToken", page)));
+    Ok(url)
 }
 
 async fn fetch(client: &reqwest::Client, access_token: &str, url: Url) -> Result<Option<Value>> {
@@ -233,6 +314,18 @@ mod tests {
         assert!(file_url("").is_err());
         assert!(file_url("../about").is_err());
         assert!(file_url("abc?fields=x").is_err());
+    }
+
+    #[test]
+    fn asks_for_the_next_page_of_the_trash() {
+        let value = |url: Url, name: &str| {
+            url.query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+        };
+        assert_eq!(value(trash_url(None).unwrap(), "pageToken"), None);
+        let next = trash_url(Some("a&b=c")).unwrap();
+        assert_eq!(value(next, "pageToken").as_deref(), Some("a&b=c"));
     }
 
     #[test]

@@ -4,7 +4,8 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MIN_VERSION = [1, 68];
+// Before this one, an upload to Filen that is tried again can leave a damaged file.
+const MIN_VERSION = [1, 76, 1];
 const TRIPLES = {
   "win32-x64": "x86_64-pc-windows-msvc",
   "linux-x64": "x86_64-unknown-linux-gnu",
@@ -24,12 +25,13 @@ if (!existsSync(target)) {
   console.log(`sidecar: copied ${source}`);
 }
 
-const [major, minor] = execFileSync(target, ["version"], { encoding: "utf8" })
-  .match(/rclone v(\d+)\.(\d+)/)
+const version = execFileSync(target, ["version"], { encoding: "utf8" })
+  .match(/rclone v(\d+)\.(\d+)\.(\d+)/)
   .slice(1)
   .map(Number);
-if (major < MIN_VERSION[0] || (major === MIN_VERSION[0] && minor < MIN_VERSION[1])) {
-  fail(`rclone ${major}.${minor} is too old, need ${MIN_VERSION.join(".")} or newer`);
+const at = version.findIndex((part, index) => part !== MIN_VERSION[index]);
+if (at >= 0 && version[at] < MIN_VERSION[at]) {
+  fail(`rclone ${version.join(".")} is too old, need ${MIN_VERSION.join(".")} or newer. Update it and delete ${target}`);
 }
 
 function locate() {

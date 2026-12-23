@@ -14,14 +14,14 @@ import { driveStyle } from "../components/driveStyle";
 import { FolderIcon } from "../components/FolderIcon";
 import { Icon } from "../components/Icon";
 import { SpaceMeter } from "../components/SpaceMeter";
-import { combinedWith, holdersOf, isCombined, serviceName, SERVICES, type ServiceName } from "../drives";
+import { canSignIn, combinedWith, holdersOf, isCombined, serviceName, SERVICES, type ServiceName } from "../drives";
 import { formatSize } from "../format";
 import { freeText, totalText, type StorageMap, type StorageState } from "../useStorage";
 import type { SignIn } from "../useSignIn";
 import { AddAccount } from "./AddAccount";
 import { combinable, CombineDialog } from "./CombineDialog";
 import { GoogleConnection } from "./GoogleConnection";
-import { isFilled, MegaFields, NO_LOGIN } from "./MegaFields";
+import { isFilled, LoginFields, NO_LOGIN } from "./LoginFields";
 import { SignInWaiting } from "./SignInWaiting";
 
 interface Props {
@@ -206,7 +206,7 @@ function DriveCard(props: CardProps) {
         {combined ? (
           <button onClick={() => onAsk("members")}>Choose drives</button>
         ) : (
-          <button onClick={() => onAsk("reconnect")} disabled={!canReconnect}>Reconnect</button>
+          canSignIn(account) && <button onClick={() => onAsk("reconnect")} disabled={!canReconnect}>Reconnect</button>
         )}
         <button
           onClick={() => onAsk("remove")}
@@ -228,17 +228,18 @@ interface ReconnectProps {
 
 function ReconnectDialog({ account, onSubmit, onClose }: ReconnectProps) {
   const [login, setLogin] = useState<Login>({ ...NO_LOGIN, email: account.email ?? "" });
-  const mega = account.provider === "mega";
+  const service = account.provider as ServiceName;
+  const typed = SERVICES[service].typed !== undefined;
   return (
     <Dialog
       title={`Reconnect ${account.displayName}?`}
       submitLabel="Sign in again"
-      canSubmit={!mega || isFilled(login)}
-      onSubmit={async () => onSubmit(mega ? login : null)}
+      canSubmit={!typed || isFilled(login)}
+      onSubmit={async () => onSubmit(typed ? login : null)}
       onClose={onClose}
     >
-      {mega ? (
-        <MegaFields login={login} onChange={setLogin} />
+      {typed ? (
+        <LoginFields service={service} login={login} onChange={setLogin} />
       ) : (
         <p>
           Sign in with the same account as before

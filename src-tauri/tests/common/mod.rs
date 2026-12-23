@@ -2,7 +2,10 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use binbo_lib::rclone::engine::{Engine, Launch, State, Status};
+use binbo_lib::rclone::{
+    binaries::Binaries,
+    engine::{Engine, Launch, State, Status},
+};
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -16,8 +19,12 @@ pub fn sidecar() -> PathBuf {
 }
 
 pub fn start(binary: PathBuf, config: PathBuf) -> Engine {
+    start_with(Binaries::only(binary), config)
+}
+
+pub fn start_with(binaries: Binaries, config: PathBuf) -> Engine {
     let (engine, supervisor) = Engine::new(Launch {
-        binary,
+        binaries,
         config,
         password: Box::new(|| Ok("0123456789abcdef".into())),
     });

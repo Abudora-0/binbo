@@ -14,7 +14,10 @@ interface Props {
   countOf: (name: string) => number | undefined;
   /** The parts of a combined drive, so each row can say where it is. */
   parts: Account[] | null;
-  sort: Sort;
+  /** Null while the rows are in the order the service gave. */
+  sort: Sort | null;
+  /** What the dates stand for. */
+  dates?: string;
   /** Focus the first row when nothing else holds the focus. */
   takeFocus: boolean;
   onSort: (by: SortKey) => void;
@@ -25,7 +28,7 @@ interface Props {
 }
 
 export function FileTable(props: Props) {
-  const { rows, total, selection, countOf, parts, sort, takeFocus, onSort, onOpen, onUp } = props;
+  const { rows, total, selection, countOf, parts, sort, dates = "Changed", takeFocus, onSort, onOpen, onUp } = props;
   const { picked } = selection;
   const table = useRef<HTMLDivElement>(null);
   const names = () => table.current!.querySelectorAll<HTMLButtonElement>(".file-name");
@@ -61,7 +64,7 @@ export function FileTable(props: Props) {
   }
 
   const heading = (by: SortKey, label: string, className?: string) => {
-    const active = sort.by === by;
+    const active = sort?.by === by;
     return (
       <span
         role="columnheader"
@@ -89,7 +92,7 @@ export function FileTable(props: Props) {
         {heading("name", "Name")}
         {parts && <span role="columnheader" className="file-drive">Kept in</span>}
         {heading("size", "Size", "file-size")}
-        {heading("changed", "Changed", "file-changed")}
+        {heading("changed", dates, "file-changed")}
       </div>
       {rows.map(({ key, entry }, index) => (
         <div

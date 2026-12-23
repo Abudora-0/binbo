@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Chips } from "../../components/Chips";
+import { plural } from "../../format";
 
 const SIZES = [25, 50] as const;
 const STORAGE_KEY = "binbo.pageSize";
@@ -57,4 +58,8 @@ export function Pager({ paging }: { paging: Paging }) {
       </div>
     </nav>
   );
+}
+
+export function countText(start: number, shown: number, total: number) {
+  return shown === total ? plural(total, "item") : `${start + 1} to ${start + shown} of ${total} items`;
 }

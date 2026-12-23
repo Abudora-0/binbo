@@ -40,7 +40,8 @@ import type { Transfers } from "../../useTransfers";
 import { FileTable } from "./FileTable";
 import { MountDialog, MountStrip } from "./Mounting";
 import { MoveDialog } from "./MoveDialog";
-import { Pager, usePaging } from "./paging";
+import { countText, Pager, usePaging } from "./paging";
+import { Placeholder } from "./Placeholder";
 import { PreviewDialog } from "./PreviewDialog";
 import { SelectedPanel, type Action } from "./SelectedPanel";
 import { SelectionPanel } from "./SelectionPanel";
@@ -68,6 +69,7 @@ interface Props {
   takeFocus: boolean;
   onNavigate: (path: string) => void;
   onChanged: () => void;
+  onTrash: () => void;
 }
 
 type Open =
@@ -80,7 +82,7 @@ type Open =
 let lastSort: Sort = { by: "name", descending: false };
 
 export function Browser(props: Props) {
-  const { account, accounts, free, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged } = props;
+  const { account, accounts, free, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged, onTrash } = props;
   const { entries, missing, error, loading } = useFolder(account.id, path, revision);
   const [sort, setSort] = useState(lastSort);
   const [wanted, setWanted] = useState("");
@@ -314,6 +316,10 @@ export function Browser(props: Props) {
                 Mount
               </button>
             )}
+            <button onClick={onTrash}>
+              <Icon name="trash" />
+              Trash
+            </button>
             <button className="round" onClick={onChanged} disabled={loading} aria-label="Refresh" title="Refresh">
               <Icon name="refresh" />
             </button>
@@ -497,23 +503,4 @@ export function Browser(props: Props) {
       )}
     </section>
   );
-}
-
-/** The shape of a list, while the real one is on its way. */
-function Placeholder() {
-  return (
-    <div className="placeholder" role="status" aria-label="Loading">
-      {Array.from({ length: 6 }, (_, index) => (
-        <div key={index} className="placeholder-row">
-          <span />
-          <span />
-          <span />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function countText(start: number, shown: number, total: number) {
-  return shown === total ? plural(total, "item") : `${start + 1} to ${start + shown} of ${total} items`;
 }

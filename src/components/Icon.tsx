@@ -16,6 +16,7 @@ const PATHS = {
   rename: "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4",
   move: "M4 12h14M13 7l5 5-5 5M21 4v16",
   trash: "M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",
+  restore: "M4 12a8 8 0 1 0 2.400-5.700L4 8M4 3v5h5M12 8v4l3 2",
   computer: "M4 5h16v11H4zM9 20h6M12 16v4",
   plus: "M12 5v14M5 12h14",
   close: "M6 6l12 12M18 6L6 18",

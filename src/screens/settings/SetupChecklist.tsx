@@ -33,14 +33,14 @@ export function SetupChecklist({ client, engine, mounts, drives, onShowGoogle, o
           title="Sync engine (rclone)"
           note={
             engine.state === "ready"
-              ? `Built in · version ${engine.version.replace(/^v/, "")}`
+              ? `Built in, updates itself · version ${engine.version.replace(/^v/, "")}`
               : "Built in · not running yet"
           }
           state={engine.state === "ready" ? "ready" : "todo"}
         />
         <Item
           title="A drive"
-          note={count > 0 ? `${plural(count, "drive")} added` : "Google Drive, MEGA, pCloud or Box"}
+          note={count > 0 ? `${plural(count, "drive")} added` : "Google Drive, MEGA, Koofr or Filen"}
           state={count > 0 ? "ready" : "todo"}
           action={count === 0 && <button onClick={onOpenDrives}>Add a drive</button>}
         />

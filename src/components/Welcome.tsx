@@ -33,7 +33,7 @@ export function Welcome({ accounts, pairs, onGo, onClose }: Props) {
   const steps: Step[] = [
     {
       title: "Add your drives",
-      note: "Google Drive, MEGA, pCloud and Box",
+      note: "Google Drive, MEGA, Koofr and Filen",
       done: accounts.length > 0,
       go: "drives",
       action: "Add a drive",

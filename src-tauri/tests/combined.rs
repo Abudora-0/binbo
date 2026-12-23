@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use binbo_lib::{
     combined::{self, Downloads, Listing, Member, Uploads},
@@ -205,6 +205,74 @@ async fn changes_reach_every_drive_that_holds_the_item() {
     assert_eq!(read(local.path(), "cover.jpg"), "another");
     assert_eq!(read(local.path(), "cover (2).jpg"), "3");
 
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn uploads_at_the_same_time_never_share_a_name() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (engine, _conf) = common::ready_engine().await;
+    let client = engine.client().unwrap();
+    let both = members(&[&a, &b]);
+    let sources: Vec<TempDir> = (0..6).map(|_| tempfile::tempdir().unwrap()).collect();
+    let uploads = Arc::new(Uploads::default());
+
+    let started: Vec<_> = sources
+        .iter()
+        .enumerate()
+        .map(|(n, folder)| {
+            // The disks of this PC take both for one name.
+            let name = if n % 2 == 0 { "a.txt" } else { "A.txt" };
+            write(folder, name, &n.to_string());
+            let (uploads, client, both) = (uploads.clone(), client.clone(), both.clone());
+            let source = folder.path().join(name);
+            tokio::spawn(async move { uploads.start(&client, &both, "", &source).await.unwrap() })
+        })
+        .collect();
+    let mut names = Vec::new();
+    for upload in started {
+        let upload = upload.await.unwrap();
+        finish(&client, upload.job).await;
+        names.push(upload.name.to_lowercase());
+    }
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), 6);
+    let listing = combined::list(&client, &both, "").await.unwrap();
+    assert_eq!(listing.entries.len(), 6);
+
+    // A name that was given up is free again once the folder is looked at anew.
+    let first = [&a, &b]
+        .iter()
+        .map(|folder| folder.path().join("a.txt"))
+        .find(|path| path.exists())
+        .unwrap();
+    fs::remove_file(first).unwrap();
+    uploads.look_again().await;
+    let again = uploads
+        .start(&client, &both, "", &sources[0].path().join("a.txt"))
+        .await
+        .unwrap();
+    assert_eq!(again.name, "a.txt");
+    finish(&client, again.job).await;
+
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_file_is_read_from_whichever_drive_has_it() {
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (engine, _conf) = common::ready_engine().await;
+    let client = engine.client().unwrap();
+    write(&b, "Docs/note.txt", "hello");
+    let root = Root::combined([Root::local(a.path()), Root::local(b.path())]);
+    let part = drive::read(&client, &root, "Docs/note.txt", 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(part.bytes, b"hello");
+    assert!(drive::read(&client, &root, "gone.txt", 0, 100)
+        .await
+        .is_err());
     engine.shutdown().await;
 }
 

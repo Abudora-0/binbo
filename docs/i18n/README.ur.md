@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.0-2f6fdb" alt="">
+  <img src="https://img.shields.io/badge/version-1.5.0-2f6fdb" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="">
   <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="">
 </p>
@@ -31,7 +31,7 @@
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-‏Binbo آپ کے Google Drive، MEGA، pCloud اور Box اکاؤنٹ ساتھ ساتھ دکھاتی ہے، تاکہ بار بار سائن اِن اور آؤٹ نہ کرنا پڑے۔
+‏Binbo آپ کے Google Drive، MEGA، Koofr اور Filen اکاؤنٹ ساتھ ساتھ دکھاتی ہے، تاکہ بار بار سائن اِن اور آؤٹ نہ کرنا پڑے۔
 
 ## یہ کیا کرتی ہے
 

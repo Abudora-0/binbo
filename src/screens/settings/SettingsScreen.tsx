@@ -281,9 +281,13 @@ function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }
         Version {version}
         {engine.state === "ready" && ` · rclone ${engine.version.replace(/^v/, "")}`}
       </p>
-      <Row title="When a new version is out" note="Checked once a day">
+      <p className="muted">
+        rclone, the engine inside Binbo, stays current by itself. A new release is used once it is a week old and has
+        passed a trial on this PC.
+      </p>
+      <Row title="When a new Binbo is out" note="Checked once a day">
         <Chips
-          label="When a new version is out"
+          label="When a new Binbo is out"
           value={autoUpdate ? "auto" : "ask"}
           options={UPDATE_CHOICES}
           onChange={(choice) => onAutoUpdate(choice === "auto")}
@@ -327,7 +331,7 @@ function About({ engine, autoUpdate, onAutoUpdate, onShowUpdate, onShowWelcome }
         </button>
       </div>
       <p className="muted stack">
-        Private: your files go only between this PC and your own drives. Updates come from GitHub.
+        Private: your files go only between this PC and your own drives. Updates come from GitHub and rclone.org.
       </p>
     </Card>
   );

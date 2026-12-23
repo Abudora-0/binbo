@@ -29,10 +29,8 @@ pub const TEXT_PREVIEW: u64 = 256 * 1024;
 const TRASH: &str = "use_trash=true";
 /// Leaves Google-native files out, which have no file to copy.
 const SKIP_NATIVE: &str = "skip_gdocs=true";
-/// Hitting Google's daily upload limit stops the run. The shorter pacer sleep keeps
-/// thousands of small files from queuing behind rclone's own 100 ms gap between
-/// calls; rclone still backs off if Google pushes back.
-const SYNC: &str = "use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200";
+/// Hitting Google's daily upload limit stops the run.
+const SYNC: &str = "use_trash=true,stop_on_upload_limit=true";
 
 /// One place files are kept: an account with a service, or a local folder.
 #[derive(Debug, Clone)]
@@ -143,6 +141,15 @@ impl Root {
             .iter()
             .filter_map(|place| place.provider?.file_limit())
             .min()
+    }
+
+    /// Whether two names lead to the same item here.
+    pub fn same_name(&self, a: &str, b: &str) -> bool {
+        let ignores_case = |place: &Place| match place.provider {
+            Some(provider) => provider.ignores_case(),
+            None => cfg!(windows),
+        };
+        a == b || (self.places.iter().any(ignores_case) && a.to_lowercase() == b.to_lowercase())
     }
 
     pub fn has_google(&self) -> bool {
@@ -281,7 +288,15 @@ pub async fn read(
     start: u64,
     limit: u64,
 ) -> Result<Part> {
-    client.read(&root.fs(), path, start, limit).await
+    let mut failure = Error::Invalid("There is no drive to read from.".into());
+    // rclone only reads from one drive at a time, so each is tried for the file.
+    for part in root.parts() {
+        match client.read(&part.fs(), path, start, limit).await {
+            Ok(part) => return Ok(part),
+            Err(error) => failure = error,
+        }
+    }
+    Err(failure)
 }
 
 #[derive(Debug, Serialize)]
@@ -308,7 +323,7 @@ pub fn as_text(part: Part) -> Result<TextPreview> {
 
 pub async fn create_folder(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
     let name = validate_name(name)?;
-    expect_free(client, root, parent, name).await?;
+    expect_free(client, root, parent, name, None).await?;
     make_folder(client, root, &join(parent, name)).await
 }
 
@@ -363,7 +378,9 @@ async fn relocate(
             "A folder cannot be moved into itself.".into(),
         ));
     }
-    expect_free(client, root, parent, name).await?;
+    // Changing only the case of a name leads back to the item itself.
+    let own = (parent == item.parent).then_some(item.name.as_str());
+    expect_free(client, root, parent, name, own).await?;
 
     if let Some(file) = found.shared_id {
         let change = if parent == item.parent {
@@ -617,9 +634,18 @@ async fn folder_id(client: &Client, root: &Root, path: &str) -> Result<Option<St
         .ok_or_else(|| Error::Invalid(format!("{name} is not a folder in the drive.")))
 }
 
-async fn expect_free(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
+async fn expect_free(
+    client: &Client,
+    root: &Root,
+    parent: &str,
+    name: &str,
+    own: Option<&str>,
+) -> Result<()> {
     let entries = client.list(&root.fs(), parent).await?;
-    if entries.iter().any(|entry| entry.name == name) {
+    if entries
+        .iter()
+        .any(|entry| root.same_name(&entry.name, name) && Some(entry.name.as_str()) != own)
+    {
         return Err(Error::Invalid(format!("{name} already exists there.")));
     }
     Ok(())
@@ -763,11 +789,11 @@ mod tests {
         assert_eq!(root.trash_fs(), "gd_1,use_trash=true:");
         assert_eq!(
             root.sync_fs("Thesis", true),
-            "gd_1,use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200,skip_gdocs=true:Thesis"
+            "gd_1,use_trash=true,stop_on_upload_limit=true,skip_gdocs=true:Thesis"
         );
         assert_eq!(
             root.sync_fs("", false),
-            "gd_1,use_trash=true,stop_on_upload_limit=true,pacer_min_sleep=10ms,pacer_burst=200:"
+            "gd_1,use_trash=true,stop_on_upload_limit=true:"
         );
         assert!(root.sync_fs("University ", false).ends_with(":University "));
     }
@@ -776,7 +802,7 @@ mod tests {
     fn several_drives_become_one_filesystem() {
         let google = Root::cloud(Provider::Google, "gd_1");
         let mega = Root::cloud(Provider::Mega, "mg_2");
-        let both = Root::combined([google, mega.clone()]);
+        let both = Root::combined([google.clone(), mega.clone()]);
         assert_eq!(
             both.trash_fs(),
             r#":union,create_policy=mfs,upstreams='"gd_1,use_trash=true:" "mg_2:"':"#
@@ -790,6 +816,10 @@ mod tests {
 
         let parts: Vec<String> = both.parts().map(|part| part.fs()).collect();
         assert_eq!(parts, ["gd_1:", "mg_2:"]);
+        assert!(!google.same_name("a.txt", "A.txt") && !both.same_name("a.txt", "A.txt"));
+        let koofr = Root::cloud(Provider::Koofr, "kf");
+        assert!(koofr.same_name("a.txt", "A.txt") && !koofr.same_name("a.txt", "b.txt"));
+        assert!(koofr.supports_two_way());
         let pcloud = || Root::cloud(Provider::Pcloud, "pc");
         assert!(pcloud().supports_two_way() && pcloud().supports_mounting());
         assert!(!Root::combined([pcloud(), pcloud()]).supports_mounting());

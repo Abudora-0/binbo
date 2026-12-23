@@ -10,6 +10,8 @@ import {
 } from "./api/rclone";
 
 const POLL_MS = 1000;
+/** While others wait for a place, as a small file is done long before a second is up. */
+const POLL_QUEUED_MS = 250;
 const LINGER_MS = 4000;
 /** One missed answer says little about a transfer. This many in a row do. */
 const POLL_ATTEMPTS = 5;
@@ -131,37 +133,48 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
 
   useEffect(() => {
     if (!running) return;
-    let busy = false;
+    let timer = 0;
+    let stopped = false;
+
+    async function check(transfer: ActiveTransfer) {
+      const progress = await transferProgress(transfer.job).then(
+        (progress) => {
+          misses.current.delete(transfer.job);
+          return progress;
+        },
+        (reason) => {
+          const missed = (misses.current.get(transfer.job) ?? 0) + 1;
+          misses.current.set(transfer.job, missed);
+          return missed < POLL_ATTEMPTS ? null : failed(reason);
+        },
+      );
+      if (!progress) return;
+      setTransfers((current) => current.map((t) => (t.job === transfer.job ? { ...t, progress } : t)));
+      if (progress.finished) {
+        release(transfer.job);
+        latest.current.onFinished({ ...transfer, progress });
+        if (progress.success) setTimeout(() => dismiss(transfer.job), LINGER_MS);
+      }
+    }
 
     async function poll() {
       // Nothing to draw while hidden, but those waiting still need their turn.
-      if (busy || (document.hidden && queue.current.length === 0)) return;
-      busy = true;
-      for (const transfer of latest.current.transfers.filter((t) => !t.progress?.finished)) {
-        const progress = await transferProgress(transfer.job).then(
-          (progress) => {
-            misses.current.delete(transfer.job);
-            return progress;
-          },
-          (reason) => {
-            const missed = (misses.current.get(transfer.job) ?? 0) + 1;
-            misses.current.set(transfer.job, missed);
-            return missed < POLL_ATTEMPTS ? null : failed(reason);
-          },
-        );
-        if (!progress) continue;
-        setTransfers((current) => current.map((t) => (t.job === transfer.job ? { ...t, progress } : t)));
-        if (progress.finished) {
-          release(transfer.job);
-          latest.current.onFinished({ ...transfer, progress });
-          if (progress.success) setTimeout(() => dismiss(transfer.job), LINGER_MS);
-        }
+      if (!document.hidden || queue.current.length > 0) {
+        await Promise.all(latest.current.transfers.filter((t) => !t.progress?.finished).map(check));
       }
-      busy = false;
+      if (!stopped) schedule();
     }
 
-    const timer = setInterval(poll, POLL_MS);
-    return () => clearInterval(timer);
+    function schedule() {
+      const hurry = queue.current.length > 0 && misses.current.size === 0;
+      timer = window.setTimeout(poll, hurry ? POLL_QUEUED_MS : POLL_MS);
+    }
+
+    schedule();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [running, dismiss, release]);
 
   const cancel = useCallback(

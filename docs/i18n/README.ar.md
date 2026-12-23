@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.0-2f6fdb" alt="">
+  <img src="https://img.shields.io/badge/version-1.5.0-2f6fdb" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="">
   <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="">
 </p>
@@ -31,7 +31,7 @@
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-يعرض Binbo حسابات Google Drive وMEGA وpCloud وBox جنبًا إلى جنب، فلا تحتاج إلى تسجيل الدخول والخروج كل مرة.
+يعرض Binbo حسابات Google Drive وMEGA وKoofr وFilen جنبًا إلى جنب، فلا تحتاج إلى تسجيل الدخول والخروج كل مرة.
 
 ## ماذا يفعل
 

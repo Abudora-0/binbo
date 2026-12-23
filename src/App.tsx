@@ -16,6 +16,7 @@ import { UpdateDialog } from "./components/UpdateDialog";
 import { Welcome } from "./components/Welcome";
 import { shareFiles, topLevel } from "./drives";
 import { Browser } from "./screens/browser/Browser";
+import { TrashView } from "./screens/browser/TrashView";
 import { forgetCounts } from "./screens/browser/useFolderCounts";
 import { DrivesScreen } from "./screens/DrivesScreen";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
@@ -32,6 +33,7 @@ import { freeText, useStorage } from "./useStorage";
 import { useSubscription } from "./useSubscription";
 import { useTransfers } from "./useTransfers";
 
+const UPLOADED_MS = 1500;
 const NONE: Account[] = [];
 
 export function App() {
@@ -65,9 +67,18 @@ export function App() {
     },
     [refresh],
   );
-  const transfers = useTransfers(settings.preferences?.maxTransfers ?? 8, (transfer) => {
-    if (transfer.direction === "upload") changed(transfer.accountId);
+  /** Drives to look at again. Doing it after each of many uploads would slow the rest down. */
+  const uploaded = useRef(new Set<number>());
+  const transfers = useTransfers(settings.preferences?.maxTransfers ?? 8, ({ direction, accountId }) => {
+    if (direction !== "upload" || uploaded.current.has(accountId)) return;
+    uploaded.current.add(accountId);
+    setTimeout(() => {
+      uploaded.current.delete(accountId);
+      changed(accountId);
+    }, UPLOADED_MS);
   });
+  /** The drive whose trash is open instead of its files. */
+  const [trashOf, setTrashOf] = useState<number | null>(null);
   const movedFolder = useRef(false);
   const sync = usePairs(changed);
   const mounts = useMounts(ready);
@@ -92,13 +103,16 @@ export function App() {
   const active = accounts?.find((account) => account.id === activeId) ?? topLevel(accounts ?? NONE)[0];
   const shown: Section = active || section === "settings" ? section : "drives";
 
-  const place = active && shown === "files" ? `${active.id}:${paths[active.id] ?? ""}` : shown;
+  const inTrash = active !== undefined && active.id === trashOf;
+  const place =
+    active && shown === "files" ? `${active.id}:${inTrash ? "trash" : `/${paths[active.id] ?? ""}`}` : shown;
   // A new screen starts at its top, wherever the last one was scrolled to.
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [place, syncVisit]);
 
   const openDrive = (id: number) => {
+    setTrashOf(null);
     setActiveId(id);
     setSection("files");
   };
@@ -216,9 +230,20 @@ export function App() {
               activeId={active.id}
               storage={storage}
               mounts={mounts.status}
-              onPick={setActiveId}
+              onPick={(id) => {
+                setActiveId(id);
+                setTrashOf(null);
+              }}
             />
-            {ready ? (
+            {ready && inTrash ? (
+              <TrashView
+                key={place}
+                account={active}
+                accounts={accounts}
+                onClose={() => setTrashOf(null)}
+                onRestored={() => changed(active.id)}
+              />
+            ) : ready ? (
               <Browser
                 // A fresh screen per folder, so a selection never carries over.
                 key={place}
@@ -240,6 +265,7 @@ export function App() {
                   setPaths((current) => ({ ...current, [active.id]: path }));
                 }}
                 onChanged={() => changed(active.id)}
+                onTrash={() => setTrashOf(active.id)}
               />
             ) : (
               <section className="panel browser">

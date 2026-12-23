@@ -28,6 +28,7 @@ use crate::{
     },
     sign_in::{Popup, View},
     sync::{Job, Pair, PairView, PlanView, Service, Settings},
+    trash::{self, Trash},
     tray, updates,
 };
 
@@ -118,7 +119,7 @@ impl App {
     }
 
     /// Only one sign-in at a time: rclone listens on a fixed port for it.
-    fn begin_sign_in(&self) -> Result<SignIn<'_>> {
+    pub fn begin_sign_in(&self) -> Result<SignIn<'_>> {
         let mut pending = self.pending_sign_in();
         if pending.is_some() {
             return Err(Error::Invalid("A sign-in is already in progress.".into()));
@@ -155,6 +156,7 @@ impl App {
 
     /// Makes through Google the changes that rclone could not make by path.
     async fn finish(&self, changes: Vec<(i64, IdChange)>) -> Result<()> {
+        self.uploads.look_again().await;
         for (account_id, IdChange { file, change }) in changes {
             let client = self.engine.client()?;
             accounts::change_file(&self.db, &client, account_id, &file, &change).await?;
@@ -204,7 +206,7 @@ impl App {
     }
 }
 
-struct SignIn<'a> {
+pub struct SignIn<'a> {
     app: &'a App,
     cancel: Arc<Notify>,
 }
@@ -389,7 +391,9 @@ pub async fn create_folder(
     name: String,
 ) -> Result<()> {
     let (client, members) = app.members(account_id)?;
-    combined::create_folder(&client, &members, &parent, &name).await
+    combined::create_folder(&client, &members, &parent, &name).await?;
+    app.uploads.look_again().await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -421,6 +425,22 @@ pub async fn trash_item(app: State<'_, App>, account_id: i64, item: Item) -> Res
     let (client, members) = app.members(account_id)?;
     let changes = combined::trash(&client, &members, &item).await?;
     app.finish(changes).await
+}
+
+#[tauri::command]
+pub async fn list_trash(app: State<'_, App>, account_id: i64) -> Result<Trash> {
+    let account = accounts::find(&app.db, account_id)?;
+    let holders = accounts::holders(&app.db, &account)?;
+    trash::list(&app.engine.client()?, holders).await
+}
+
+/// `item` is the id it was listed with, on the one drive that holds it.
+#[tauri::command]
+pub async fn restore_item(app: State<'_, App>, account_id: i64, item: String) -> Result<()> {
+    let account = accounts::find(&app.db, account_id)?;
+    trash::restore(&app.engine.client()?, &account, &item).await?;
+    app.uploads.look_again().await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -628,6 +648,10 @@ const SETUP_PAGES: &[(&str, &str)] = &[
     ("scopes", "https://console.cloud.google.com/auth/scopes"),
     ("audience", "https://console.cloud.google.com/auth/audience"),
     ("clients", "https://console.cloud.google.com/auth/clients"),
+    (
+        "koofrPassword",
+        "https://app.koofr.net/app/admin/preferences/password",
+    ),
 ];
 
 /// Takes a page's name, so the webview can never choose the address.
@@ -647,14 +671,34 @@ const PROJECT_PAGES: &[(&str, &str)] = &[("support", "https://binbo-drive.vercel
 const SERVICE_PAGES: &[(Provider, &str)] = &[
     (Provider::Google, "https://drive.google.com"),
     (Provider::Mega, "https://mega.nz"),
-    (Provider::Pcloud, "https://my.pcloud.com"),
-    (Provider::Box, "https://app.box.com"),
+    (Provider::Koofr, "https://koofr.eu"),
+    (Provider::Filen, "https://filen.io"),
 ];
 
 #[tauri::command]
 pub fn open_service_page(handle: AppHandle, provider: String) -> Result<()> {
     let provider = Provider::from_key(&provider)?;
     let (_, url) = SERVICE_PAGES
+        .iter()
+        .find(|(name, _)| *name == provider)
+        .ok_or_else(|| Error::Invalid("There is no such page.".into()))?;
+    open_page(&handle, url)
+}
+
+/// Where each service shows its trash.
+const TRASH_PAGES: &[(Provider, &str)] = &[
+    (Provider::Google, "https://drive.google.com/drive/trash"),
+    (Provider::Mega, "https://mega.nz/fm/rubbish"),
+    (Provider::Koofr, "https://app.koofr.net"),
+    (Provider::Filen, "https://app.filen.io"),
+    (Provider::Pcloud, "https://my.pcloud.com"),
+    (Provider::Box, "https://app.box.com/trash"),
+];
+
+#[tauri::command]
+pub fn open_trash_page(handle: AppHandle, app: State<'_, App>, account_id: i64) -> Result<()> {
+    let provider = accounts::find(&app.db, account_id)?.provider;
+    let (_, url) = TRASH_PAGES
         .iter()
         .find(|(name, _)| *name == provider)
         .ok_or_else(|| Error::Invalid("There is no such page.".into()))?;

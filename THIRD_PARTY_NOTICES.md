@@ -2,7 +2,7 @@
 
 Binbo ships with the following components.
 
-## rclone 1.74.3
+## rclone 1.76.1
 
 https://rclone.org/
 

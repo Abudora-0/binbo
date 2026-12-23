@@ -8,6 +8,7 @@ use std::{
     collections::{HashMap, HashSet},
     future::Future,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
@@ -206,11 +207,16 @@ fn holders<'a>(members: &'a [Member], item: &Item, seen: &[Seen]) -> Result<Vec<
     Ok(named)
 }
 
-fn expect_free(seen: &[Seen], name: &str) -> Result<()> {
-    if names(seen).any(|taken| taken == name) {
+fn expect_free(members: &[Member], seen: &[Seen], name: &str, own: Option<&str>) -> Result<()> {
+    if names(seen).any(|taken| same_name(members, taken, name) && Some(taken) != own) {
         return Err(Error::Invalid(format!("{name} already exists there.")));
     }
     Ok(())
+}
+
+/// Whether two names lead to the same item on any of the members.
+fn same_name(members: &[Member], a: &str, b: &str) -> bool {
+    members.iter().any(|member| member.root.same_name(a, b))
 }
 
 fn names(seen: &[Seen]) -> impl Iterator<Item = &str> {
@@ -276,7 +282,8 @@ pub async fn rename(
     if name == item.name {
         return Ok(Vec::new());
     }
-    expect_free(&seen, name)?;
+    // Changing only the case of a name leads back to the item itself.
+    expect_free(members, &seen, name, Some(&item.name))?;
     act(client, &holders, item, Act::Rename(name)).await
 }
 
@@ -304,7 +311,7 @@ pub async fn move_to(
     if there.iter().all(Option::is_none) {
         return Err(missing_folder());
     }
-    expect_free(&there, &item.name)?;
+    expect_free(members, &there, &item.name, None)?;
 
     for (member, seen) in members.iter().zip(&there) {
         if seen.is_none() && holders.iter().any(|holder| holder.id == member.id) {
@@ -339,7 +346,7 @@ pub async fn create_folder(
     }
     let name = drive::validate_name(name)?;
     let (seen, answered) = answers(client, members, parent).await?;
-    expect_free(&seen, name)?;
+    expect_free(members, &seen, name, None)?;
     let room = room(client, &answered).await;
     let place = room
         .iter()
@@ -505,10 +512,58 @@ struct Underway {
     size: u64,
 }
 
-/// Uploads that have not finished. A drive does not count them yet, so without this
-/// several at once would all be sent to the same one, or be given the same name.
+/// How long what was seen in a folder is good for. Asking again before each of many
+/// small files takes longer than sending them.
+const VIEW_AGE: Duration = Duration::from_secs(5);
+
+/// What a folder held, and the room on each member, when it was last asked.
+struct View {
+    members: Vec<i64>,
+    parent: String,
+    asked: Instant,
+    seen: Vec<Seen>,
+    /// Left empty for a drive on its own, which leaves nothing to choose.
+    room: Vec<(Member, u64)>,
+}
+
+impl View {
+    async fn ask(client: &Client, members: &[Member], parent: &str) -> Result<Self> {
+        let asked = Instant::now();
+        let (seen, answered) = answers(client, members, parent).await?;
+        let room = if members.len() > 1 {
+            room(client, &answered).await
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            members: members.iter().map(|member| member.id).collect(),
+            parent: parent.to_owned(),
+            asked,
+            seen,
+            room,
+        })
+    }
+
+    fn covers(&self, members: &[Member], parent: &str) -> bool {
+        self.asked.elapsed() < VIEW_AGE
+            && self.parent == parent
+            && self
+                .members
+                .iter()
+                .eq(members.iter().map(|member| &member.id))
+    }
+}
+
+/// Uploads the current view does not show. Without this, several at once would all be
+/// sent to the same drive, or be given the same name.
 #[derive(Default)]
-pub struct Uploads(Mutex<Vec<Underway>>);
+pub struct Uploads(Mutex<Ledger>);
+
+#[derive(Default)]
+struct Ledger {
+    underway: Vec<Underway>,
+    view: Option<View>,
+}
 
 impl Uploads {
     /// Uploads one local file to the member with the most room.
@@ -520,20 +575,41 @@ impl Uploads {
         source: &Path,
     ) -> Result<Transfer> {
         let size = source.metadata().map_or(0, |file| file.len());
-        let mut underway = self.0.lock().await;
-        let mut running = Vec::new();
-        for upload in underway.drain(..) {
-            if matches!(client.job_status(upload.job).await, Ok(status) if !status.finished) {
-                running.push(upload);
+        let mut ledger = self.0.lock().await;
+        let Ledger { underway, view } = &mut *ledger;
+
+        let view = match view.take_if(|view| view.covers(members, parent)) {
+            Some(current) => view.insert(current),
+            None => {
+                // Whatever has finished by now is in the new view.
+                let mut running = Vec::new();
+                for upload in underway.drain(..) {
+                    if matches!(client.job_status(upload.job).await, Ok(job) if !job.finished) {
+                        running.push(upload);
+                    }
+                }
+                *underway = running;
+                view.insert(View::ask(client, members, parent).await?)
+            }
+        };
+        // One that failed or was cancelled leaves its name free for another try.
+        let wanted = source
+            .file_name()
+            .map(|name| drive::join(parent, &name.to_string_lossy()));
+        if let Some(at) = underway
+            .iter()
+            .position(|upload| Some(&upload.path) == wanted.as_ref())
+        {
+            let status = client.job_status(underway[at].job).await;
+            if matches!(status, Ok(job) if job.finished && !job.success) {
+                underway.remove(at);
             }
         }
-        *underway = running;
 
-        let (seen, answered) = answers(client, members, parent).await?;
         let place = if let [only] = members {
             only.clone()
         } else {
-            let mut room = room(client, &answered).await;
+            let mut room = view.room.clone();
             for (member, free) in &mut room {
                 let promised: u64 = underway
                     .iter()
@@ -546,9 +622,10 @@ impl Uploads {
         };
         let taken = |name: &str| {
             let path = drive::join(parent, name);
-            names(&seen).any(|other| other == name)
+            names(&view.seen).any(|other| same_name(members, other, name))
                 || underway.iter().any(|upload| {
-                    upload.path == path && members.iter().any(|m| m.id == upload.drive)
+                    same_name(members, &upload.path, &path)
+                        && members.iter().any(|member| member.id == upload.drive)
                 })
         };
         let transfer = drive::upload_beside(client, &place.root, parent, source, taken).await?;
@@ -559,6 +636,11 @@ impl Uploads {
             size,
         });
         Ok(transfer)
+    }
+
+    /// Has the next upload look again, as something in the drives was changed.
+    pub async fn look_again(&self) {
+        self.0.lock().await.view = None;
     }
 }
 

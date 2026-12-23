@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.4.0-2f6fdb" alt="">
+  <img src="https://img.shields.io/badge/version-1.5.0-2f6fdb" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="">
   <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="">
 </p>
@@ -29,7 +29,7 @@
   <b>Português</b>
 </p>
 
-Binbo mostra lado a lado suas contas do Google Drive, MEGA, pCloud e Box, sem precisar entrar e sair de cada uma.
+Binbo mostra lado a lado suas contas do Google Drive, MEGA, Koofr e Filen, sem precisar entrar e sair de cada uma.
 
 ## O que faz
 

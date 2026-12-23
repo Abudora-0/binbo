@@ -2541,8 +2541,14 @@ button.choice .account-email {
   gap: 8px;
 }
 
-.service-notes button.link {
+.service-notes button.link,
+.login-help button.link {
   margin-left: -4px;
+}
+
+.login-help {
+  margin: -4px 0 0;
+  font-size: 13px;
 }
 
 .drive-labels {
@@ -2700,6 +2706,31 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .missing-notice > span {
   flex: 1 1 260px;
+}
+
+.trash-done,
+.trash-elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.trash-done {
+  color: var(--add-ink);
+  font-weight: 600;
+}
+
+.trash-elsewhere {
+  padding: 10px 14px;
+  border: 1.5px dashed var(--rule2);
+  border-radius: 14px;
+  color: var(--muted);
+}
+
+.trash-elsewhere > span:nth-child(2) {
+  flex: 1 1 240px;
 }
 
 .selected dd.places,

@@ -7,8 +7,8 @@ interface Service {
   name: string;
   /** Storage on the free plan. */
   freePlan: string;
-  /** Said to be the one asking for access, for services rclone signs in to by itself. */
-  viaRclone?: boolean;
+  /** What is typed in Binbo, for services without a sign-in page for apps. */
+  typed?: "password" | "app password";
   /** Worth knowing before choosing it. */
   limit?: string;
   /** How long its trash keeps files, where that is the same for everyone. */
@@ -17,12 +17,18 @@ interface Service {
 
 export const SERVICES: Record<ServiceName, Service> = {
   gdrive: { name: "Google Drive", freePlan: "15 GB", trashDays: 30 },
-  mega: { name: "MEGA", freePlan: "20 GB", limit: "One-way sync only" },
-  pcloud: { name: "pCloud", freePlan: "10 GB", viaRclone: true },
-  box: { name: "Box", freePlan: "10 GB", viaRclone: true, limit: "Files up to 250 MB" },
+  mega: { name: "MEGA", freePlan: "20 GB", typed: "password", limit: "One-way sync only" },
+  koofr: { name: "Koofr", freePlan: "10 GB", typed: "app password" },
+  filen: { name: "Filen", freePlan: "10 GB", typed: "password" },
+  pcloud: { name: "pCloud", freePlan: "10 GB" },
+  box: { name: "Box", freePlan: "10 GB" },
 };
 
-export const SERVICE_NAMES = Object.keys(SERVICES) as ServiceName[];
+/** The services a drive can be added from. pCloud and Box were offered in 1.4.0 only. */
+export const SERVICE_NAMES: ServiceName[] = ["gdrive", "mega", "koofr", "filen"];
+
+export const canSignIn = ({ provider }: Account) =>
+  provider !== "combined" && SERVICE_NAMES.includes(provider);
 
 export const isCombined = (account: Account) => account.provider === "combined";
 

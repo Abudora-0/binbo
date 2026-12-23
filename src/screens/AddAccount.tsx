@@ -3,7 +3,7 @@ import { connectAccount, openServicePage, type Account } from "../api/rclone";
 import { Icon } from "../components/Icon";
 import { SERVICE_NAMES, SERVICES, type ServiceName } from "../drives";
 import type { SignIn } from "../useSignIn";
-import { isFilled, MegaFields, NO_LOGIN } from "./MegaFields";
+import { isFilled, LoginFields, NO_LOGIN } from "./LoginFields";
 import { SignInWaiting } from "./SignInWaiting";
 
 interface Props {
@@ -21,13 +21,13 @@ export function AddAccount({ service, googleReady, disabled, signIn, onService, 
   const [login, setLogin] = useState(NO_LOGIN);
   const waiting = signIn.pending?.target === null;
   const problem = signIn.failure?.target === null ? signIn.failure.message : null;
-  const isMega = service === "mega";
-  const complete = name.trim() !== "" && (!isMega || isFilled(login)) && (service !== "gdrive" || googleReady);
+  const typed = SERVICES[service].typed !== undefined;
+  const complete = name.trim() !== "" && (!typed || isFilled(login)) && (service !== "gdrive" || googleReady);
 
   async function add(event: FormEvent) {
     event.preventDefault();
     const added = await signIn.run(null, service, async () =>
-      onAdded(await connectAccount(name, service, isMega ? login : null)),
+      onAdded(await connectAccount(name, service, typed ? login : null)),
     );
     // The code is good for one try only.
     setLogin(added ? NO_LOGIN : { ...login, code: "" });
@@ -50,7 +50,11 @@ export function AddAccount({ service, googleReady, disabled, signIn, onService, 
             className="choice service"
             aria-pressed={each === service}
             disabled={waiting}
-            onClick={() => onService(each)}
+            onClick={() => {
+              // A password typed for one service is not meant for another.
+              if (each !== service) setLogin(NO_LOGIN);
+              onService(each);
+            }}
           >
             <strong>{SERVICES[each].name}</strong>
             <span className="muted">{SERVICES[each].freePlan} free</span>
@@ -61,7 +65,7 @@ export function AddAccount({ service, googleReady, disabled, signIn, onService, 
         <span className="eyebrow">Name it in Binbo</span>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Personal" maxLength={40} disabled={waiting} />
       </label>
-      {isMega && <MegaFields login={login} disabled={waiting} onChange={setLogin} />}
+      {typed && <LoginFields service={service} login={login} disabled={waiting} onChange={setLogin} />}
       <p className="service-notes">
         {SERVICES[service].limit && <span className="pill tone-plain">{SERVICES[service].limit}</span>}
         {service === "gdrive" && !googleReady && <span className="pill tone-warn">Set up Google below first</span>}

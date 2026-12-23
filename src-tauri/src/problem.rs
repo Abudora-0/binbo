@@ -52,7 +52,7 @@ const CAUSES: &[(&[&str], &str)] = &[
          up to 250 MB.",
     ),
     (
-        &["ratelimitexceeded", "rate_limit_exceeded"],
+        &["ratelimitexceeded", "rate_limit_exceeded", "got 429"],
         "The service is slowing requests down. Wait a few minutes, then try again.",
     ),
     (
@@ -70,7 +70,13 @@ const CAUSES: &[(&[&str], &str)] = &[
          you use two-step sign-in. A new account has to be opened once at mega.nz first.",
     ),
     (
+        &["invalid response status! got 401"],
+        "Koofr did not accept the sign-in. Use your Koofr email with an app password, \
+         which you make on Koofr's website. Your normal password does not work here.",
+    ),
+    (
         &[
+            "invalid api key",
             "couldn't fetch token",
             "error 401",
             "invalid 'access_token' provided",
@@ -159,9 +165,16 @@ fn holds_credential(key: &str, between: &str, value: &str) -> bool {
     if key == "bearer" || key == "basic" {
         return value.len() >= 8;
     }
-    let secretive = ["token", "secret", "password", "authorization"]
-        .iter()
-        .any(|word| key.contains(word));
+    let secretive = [
+        "token",
+        "secret",
+        "password",
+        "authorization",
+        "api_key",
+        "apikey",
+    ]
+    .iter()
+    .any(|word| key.contains(word));
     // `name=value` in a URL or a config file.
     if between.contains('=') {
         return secretive || key == "code" || key == "state";
@@ -217,6 +230,14 @@ mod tests {
         assert!(
             explain("couldn't login: Object (typically, node or user) not found")
                 .is_some_and(|text| text.contains("MEGA"))
+        );
+        let refused = "Invalid response status! Got 401, expected [200]; headers: map[]";
+        assert!(explain(refused).is_some_and(|text| text.contains("app password")));
+        assert!(explain("Invalid response status! Got 429, expected [200]")
+            .is_some_and(|text| text.contains("slowing")));
+        assert_eq!(
+            explain("getMasterKeys: response error: Invalid API key. invalid_params"),
+            Some(EXPIRED)
         );
         assert!(explain("There is not enough space on the disk.").is_some());
         assert_eq!(explain("directory not found"), None);

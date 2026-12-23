@@ -16,7 +16,7 @@ export interface GoogleClient {
 }
 
 /** The service a drive is on. "combined" is several others shown as one. */
-export type Provider = "gdrive" | "mega" | "pcloud" | "box" | "combined";
+export type Provider = "gdrive" | "mega" | "koofr" | "filen" | "pcloud" | "box" | "combined";
 
 export interface Account {
   id: number;
@@ -96,7 +96,7 @@ export const saveGoogleClient = (clientId: string, clientSecret: string | null) 
 
 export const listAccounts = () => invoke<Account[]>("list_accounts");
 
-/** For MEGA, which has no sign-in page to send people to. */
+/** For the services without a sign-in page to send people to. */
 export interface Login {
   email: string;
   password: string;
@@ -148,6 +148,21 @@ export const moveItem = (accountId: number, item: Item, newParent: string) =>
 
 export const trashItem = (accountId: number, item: Item) =>
   invoke<void>("trash_item", { accountId, item });
+
+export interface Trash extends Listing {
+  /** Drives whose trash can only be seen on the service's own site. */
+  elsewhere: number[];
+  /** There is more in the trash than Binbo reads. */
+  partial: boolean;
+}
+
+export const listTrash = (accountId: number) => invoke<Trash>("list_trash", { accountId });
+
+/** Puts an item back where it was. `item` is the id it was listed with. */
+export const restoreItem = (accountId: number, item: string) =>
+  invoke<void>("restore_item", { accountId, item });
+
+export const openTrashPage = (accountId: number) => invoke<void>("open_trash_page", { accountId });
 
 export const uploadFile = (accountId: number, parent: string, source: string) =>
   invoke<Transfer>("upload_file", { accountId, parent, source });
@@ -370,9 +385,9 @@ export const openMountHelperPage = () => invoke<void>("open_mount_helper_page");
 export const onMountsChanged = (handle: () => void): Promise<UnlistenFn> =>
   listen("mounts://changed", handle);
 
-export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audience" | "clients";
+export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audience" | "clients" | "koofrPassword";
 
-/** Opens a page of the Google Cloud console in the browser. */
+/** Opens a page needed to connect a drive in the browser. */
 export const openSetupPage = (page: SetupPage) => invoke<void>("open_setup_page", { page });
 
 /** Opens the website of a service, to sign up or tidy up there. */

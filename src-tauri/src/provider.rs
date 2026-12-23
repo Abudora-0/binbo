@@ -10,15 +10,20 @@ pub enum Provider {
     #[serde(rename = "gdrive")]
     Google,
     Mega,
+    Koofr,
+    Filen,
+    /// Offered in 1.4.0 only. A drive added then keeps working until its sign-in ends.
     Pcloud,
     Box,
     /// Several of the others, shown as one drive.
     Combined,
 }
 
-const ALL: [Provider; 5] = [
+const ALL: [Provider; 7] = [
     Provider::Google,
     Provider::Mega,
+    Provider::Koofr,
+    Provider::Filen,
     Provider::Pcloud,
     Provider::Box,
     Provider::Combined,
@@ -33,6 +38,8 @@ impl Provider {
         match self {
             Self::Google => "gdrive",
             Self::Mega => "mega",
+            Self::Koofr => "koofr",
+            Self::Filen => "filen",
             Self::Pcloud => "pcloud",
             Self::Box => "box",
             Self::Combined => "combined",
@@ -50,6 +57,8 @@ impl Provider {
         match self {
             Self::Google => "drive",
             Self::Mega => "mega",
+            Self::Koofr => "koofr",
+            Self::Filen => "filen",
             Self::Pcloud => "pcloud",
             Self::Box => "box",
             Self::Combined => "union",
@@ -60,6 +69,8 @@ impl Provider {
         match self {
             Self::Google => "Google Drive",
             Self::Mega => "MEGA",
+            Self::Koofr => "Koofr",
+            Self::Filen => "Filen",
             Self::Pcloud => "pCloud",
             Self::Box => "Box",
             Self::Combined => "Combined drive",
@@ -71,10 +82,17 @@ impl Provider {
         match self {
             Self::Google => "gd",
             Self::Mega => "mg",
+            Self::Koofr => "kf",
+            Self::Filen => "fl",
             Self::Pcloud => "pc",
             Self::Box => "bx",
             Self::Combined => "cb",
         }
+    }
+
+    /// Whether `a.txt` and `A.txt` are one file there.
+    pub fn ignores_case(self) -> bool {
+        matches!(self, Self::Koofr | Self::Filen | Self::Box)
     }
 
     /// A file larger than this may be refused, depending on the plan.

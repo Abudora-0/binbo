@@ -57,28 +57,20 @@ pub struct View<'a> {
     pub cancel: &'a Notify,
 }
 
-/// Runs one sign-in and returns the token, in the form rclone keeps it. Google needs
-/// the user's own `client`; for the other services rclone brings one.
-pub async fn authorize(
-    engine: &Engine,
-    provider: Provider,
-    client: Option<&Credentials>,
-    view: &View<'_>,
-) -> Result<String> {
+/// Runs one sign-in and returns the token, in the form rclone keeps it. `client`
+/// is the user's own Google app.
+pub async fn authorize(engine: &Engine, client: &Credentials, view: &View<'_>) -> Result<String> {
     fs::write(view.page, PAGE)?;
     let mut command = engine.command()?;
     command
-        .args(["authorize", provider.backend()])
+        .args(["authorize", Provider::Google.backend()])
         .args(["--auth-no-open-browser", "--template"])
         .arg(view.page)
-        .stdout(Stdio::piped());
-    if let Some(client) = client {
         // Through the environment so the secret stays out of process listings.
-        command
-            .env("RCLONE_DRIVE_CLIENT_ID", &client.id)
-            .env("RCLONE_DRIVE_CLIENT_SECRET", &client.secret)
-            .env("RCLONE_DRIVE_SCOPE", "drive");
-    }
+        .env("RCLONE_DRIVE_CLIENT_ID", &client.id)
+        .env("RCLONE_DRIVE_CLIENT_SECRET", &client.secret)
+        .env("RCLONE_DRIVE_SCOPE", "drive")
+        .stdout(Stdio::piped());
     // Dropping the child ends it, which also frees the port the service answers on.
     let mut child = command.spawn()?;
     platform::current().bind_to_lifetime(&child)?;
