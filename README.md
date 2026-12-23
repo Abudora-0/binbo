@@ -87,6 +87,10 @@ tick the box to delete the application data. Entries in Windows Credential Manag
 
 ## How it works
 
+<p align="center">
+  <img src="docs/how-it-works.svg" alt="Binbo keeps your Drive sign-ins encrypted on your PC, lists every change before a sync, moves files with rclone after you approve, and sends removed files to the trash.">
+</p>
+
 Binbo is the window, and [rclone](https://rclone.org/) moves the files.
 
 1. You sign in to each service. The sign-ins are kept in an encrypted rclone config on your PC, and the password for that config is in Windows Credential Manager.

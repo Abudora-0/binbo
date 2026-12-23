@@ -40,6 +40,10 @@ Binbo 并排显示你的 Google Drive、MEGA、pCloud 和 Box 账号，不必反
 
 ## 工作原理
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Binbo: 工作原理">
+</p>
+
 1. 你登录每个服务，登录信息加密保存在你的电脑上。
 2. 文件由 [rclone](https://rclone.org/) 传输，Binbo 是它的窗口。
 3. 被删除的文件会进入云盘的回收站或 Windows 回收站。

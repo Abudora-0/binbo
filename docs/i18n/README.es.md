@@ -40,6 +40,10 @@ Binbo muestra juntas tus cuentas de Google Drive, MEGA, pCloud y Box, para que n
 
 ## Cómo funciona
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Binbo: Cómo funciona">
+</p>
+
 1. Inicias sesión en cada servicio. Los accesos quedan cifrados en tu PC.
 2. [rclone](https://rclone.org/) transfiere los archivos y Binbo es su ventana.
 3. Los archivos eliminados van a la papelera de la unidad o a la de Windows.

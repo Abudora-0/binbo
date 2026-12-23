@@ -40,6 +40,10 @@ Binbo आपके Google Drive, MEGA, pCloud और Box खाते साथ-
 
 ## यह कैसे काम करता है
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Binbo: यह कैसे काम करता है">
+</p>
+
 1. आप हर सेवा में साइन इन करते हैं। साइन-इन आपके पीसी पर एन्क्रिप्ट होकर रहते हैं।
 2. फ़ाइलें [rclone](https://rclone.org/) भेजता है, और Binbo उसकी विंडो है।
 3. हटाई गई फ़ाइलें ड्राइव के ट्रैश या Recycle Bin में जाती हैं।
