@@ -3,7 +3,7 @@
   "redirects": [
     {
       "source": "/download",
-      "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.4.0/Binbo_1.4.0_x64-setup.exe",
+      "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.5.0/Binbo_1.5.0_x64-setup.exe",
       "permanent": false
     }
   ],

@@ -74,12 +74,12 @@
   </nav>
   <article class="docs-body">
     <h1>Binbo docs</h1>
-    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, pCloud and Box accounts side by side in one Windows app, and keeps folders on your PC in step with them. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
+    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, Koofr and Filen accounts side by side in one Windows app, and keeps folders on your PC in step with them. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
 </div>
 <section id="install">
 <h2>Install</h2>
 <ol>
-<li><a href="/download">Download the installer</a>, 22 MB, and open it. It installs for your account and needs no administrator rights.</li>
+<li><a href="/download">Download the installer</a>, 24 MB, and open it. It installs for your account and needs no administrator rights.</li>
 <li>If SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>. The installer is not code signed yet.</li>
 <li>Follow the three steps Binbo shows on first start.</li>
 </ol>
@@ -92,8 +92,8 @@
 <tbody>
 <tr><td>Google Drive</td><td>In the browser, with your own Google app</td><td>You make this app once, in about 10 minutes. The <a href="/setup">setup guide</a> shows each step.</td></tr>
 <tr><td>MEGA</td><td>Email and password, in Binbo</td><td>Open a new account once in a browser first. Only one-way sync works.</td></tr>
-<tr><td>pCloud</td><td>In the browser</td><td>The sign-in page names rclone, the tool Binbo is built on.</td></tr>
-<tr><td>Box</td><td>In the browser</td><td>Free accounts accept files up to 250 MB.</td></tr>
+<tr><td>Koofr</td><td>Email and an app password, in Binbo</td><td>Make the <a href="https://app.koofr.net/app/admin/preferences/password">app password</a> on Koofr's website. Your normal password does not work in other apps.</td></tr>
+<tr><td>Filen</td><td>Email and password, in Binbo</td><td>Sign in to a free account at least once every three months, or Filen can delete its files.</td></tr>
 </tbody>
 </table></div>
 <p>Give each drive a name you will recognise, such as Personal or University.</p>
@@ -102,6 +102,8 @@
 <h2>Work with files</h2>
 <p>Each drive has its own tab with its address and free space. You can sort a folder, find files in it by name, and preview images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in your browser.</p>
 <p>Select one file, a range or a whole folder, then download, move or trash them together. Files you delete go to the trash of that drive.</p>
+<h3 id="work-with-files-see-the-trash">See the trash and restore from it</h3>
+<p>Choose <strong>Trash</strong> above the file list. Pick what you want back and choose <strong>Restore</strong>, and it returns to where it was. This works for Google Drive and Koofr. Binbo cannot list the trash of MEGA and Filen, so for those a button opens their site. Google removes files from its trash after 30 days.</p>
 </section>
 <section id="show-several-drives-as-one">
 <h2>Show several drives as one</h2>
@@ -140,6 +142,8 @@
 <section id="in-the-background">
 <h2>In the background</h2>
 <p>Closing the window keeps Binbo in the tray. Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> to bring it back. Scheduled syncs run only while Binbo is open or in the tray. A sync that fails is tried again after 15 minutes.</p>
+<h3 id="in-the-background-the-engine-stays-up-to-date">The engine stays up to date</h3>
+<p>Binbo uses rclone to move files. Once a day it looks for a newer rclone, waits until that release is a week old, and tries it on test folders before using it. If a new version fails, Binbo goes back to the one it came with.</p>
 </section>
 <section id="your-data">
 <h2>Your data</h2>
