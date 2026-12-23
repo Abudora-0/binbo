@@ -31,7 +31,7 @@
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-Binbo آپ کے Google Drive، MEGA، pCloud اور Box اکاؤنٹ ساتھ ساتھ دکھاتی ہے، تاکہ بار بار سائن اِن اور آؤٹ نہ کرنا پڑے۔
+‏Binbo آپ کے Google Drive، MEGA، pCloud اور Box اکاؤنٹ ساتھ ساتھ دکھاتی ہے، تاکہ بار بار سائن اِن اور آؤٹ نہ کرنا پڑے۔
 
 ## یہ کیا کرتی ہے
 
@@ -48,9 +48,9 @@ Binbo آپ کے Google Drive، MEGA، pCloud اور Box اکاؤنٹ ساتھ س
 
 ## انسٹال کرنا
 
-[انسٹالر ڈاؤن لوڈ کریں اور چلائیں](https://binbo-drive.vercel.app/download)۔ فائل پر ڈیجیٹل دستخط نہیں ہیں، اس لیے پہلی بار Windows SmartScreen خبردار کر سکتا ہے۔ **More info** اور پھر **Run anyway** چنیں۔
+‏[انسٹالر ڈاؤن لوڈ کریں اور چلائیں](https://binbo-drive.vercel.app/download)۔ فائل پر ڈیجیٹل دستخط نہیں ہیں، اس لیے پہلی بار Windows SmartScreen خبردار کر سکتا ہے۔ **More info** اور پھر **Run anyway** چنیں۔
 
-Google Drive کے لیے آپ اپنی مفت Google ایپ بناتے ہیں۔ یہ ایک بار کا، تقریباً 10 منٹ کا کام ہے۔
+‏Google Drive کے لیے آپ اپنی مفت Google ایپ بناتے ہیں۔ یہ ایک بار کا، تقریباً 10 منٹ کا کام ہے۔
 
 ## مزید
 
