@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Binbo docs</title>
+  <meta name="description" content="How to use Binbo: connecting drives, working with files, syncing folders safely and fixing problems." />
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml" />
+  <link rel="preload" href="/assets/fonts/young-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/assets/fonts/schibsted-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/docs.css" />
+  <script src="/theme.js"></script>
+</head>
+<body class="docs-page">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 100 100">
+        <g transform="translate(16 8) rotate(-9 13 50)">
+          <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-left)" />
+          <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".5" />
+          <path d="M6 18H20M6 24H20M6 30H14" style="stroke: var(--logo-file-left-lines)" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none" />
+        </g>
+        <g transform="translate(58 8) rotate(9 13 50)">
+          <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-right)" />
+          <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55" />
+          <path d="M6 18H20M6 24H20M6 30H14" stroke="#1f3a8a" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round" fill="none" />
+        </g>
+        <g transform="translate(37 2)">
+          <path d="M0 4a4 4 0 0 1 4-4H17L26 9V48a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4Z" style="fill: var(--logo-file-middle)" />
+          <path d="M17 0V6a3 3 0 0 0 3 3H26Z" fill="#fff" fill-opacity=".55" />
+          <path d="M6 18H20M6 24H20M6 30H14" stroke="#2b2100" stroke-opacity=".65" stroke-width="2.2" stroke-linecap="round" fill="none" />
+        </g>
+        <rect x="12" y="46" width="76" height="46" rx="7" style="fill: var(--logo-body)" />
+        <rect x="8" y="40" width="84" height="12" rx="6" style="fill: var(--logo-rim)" />
+        <rect x="38" y="64" width="24" height="7" rx="3.5" fill="#fff" fill-opacity=".9" />
+      </symbol>
+    </svg><header class="navbar">
+      <div class="navbar-inner">
+        <a class="brand" href="/">
+          <svg width="34" height="34"><use href="#mark" /></svg>
+          <span>binbo</span>
+        </a>
+        <nav class="nav" aria-label="Sections">
+          <a href="/#preview">Preview</a>
+          <a href="/#review">Review</a>
+          <a href="/#sync">Sync</a>
+          <a href="/#background">Background</a>
+          <a href="/#specs">Specs</a>
+          <a class="keep" href="/docs" aria-current="page">Docs</a>
+        </nav>
+        <div class="navbar-end">
+          <button class="theme-toggle" type="button" aria-label="Switch theme">
+            <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19" /></svg>
+            <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+          </button>
+          <a class="btn primary" href="/download">Download</a>
+        </div>
+      </div>
+    </header>
+
+<main class="docs">
+  <nav class="docs-toc" aria-label="On this page">
+    <ul>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#connect-a-drive">Connect a drive</a></li>
+      <li><a href="#work-with-files">Work with files</a></li>
+      <li><a href="#show-several-drives-as-one">Show several drives as one</a></li>
+      <li><a href="#sync-a-folder">Sync a folder</a></li>
+      <li><a href="#use-a-drive-in-file-explorer">Use a drive in File Explorer</a></li>
+      <li><a href="#in-the-background">In the background</a></li>
+      <li><a href="#your-data">Your data</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
+    </ul>
+  </nav>
+  <article class="docs-body">
+    <h1>Binbo docs</h1>
+    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, pCloud and Box accounts side by side in one Windows app, and keeps folders on your PC in step with them. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
+</div>
+<section id="install">
+<h2>Install</h2>
+<ol>
+<li><a href="/download">Download the installer</a>, 22 MB, and open it. It installs for your account and needs no administrator rights.</li>
+<li>If SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>. The installer is not code signed yet.</li>
+<li>Follow the three steps Binbo shows on first start.</li>
+</ol>
+<p>Binbo needs Windows 10 or 11. It updates itself and asks you first. You can change that under <strong>Settings > About and help</strong>.</p>
+</section>
+<section id="connect-a-drive">
+<h2>Connect a drive</h2>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Service</th><th scope="col">How you sign in</th><th scope="col">Good to know</th></tr></thead>
+<tbody>
+<tr><td>Google Drive</td><td>In the browser, with your own Google app</td><td>You make this app once, in about 10 minutes. The <a href="/setup">setup guide</a> shows each step.</td></tr>
+<tr><td>MEGA</td><td>Email and password, in Binbo</td><td>Open a new account once in a browser first. Only one-way sync works.</td></tr>
+<tr><td>pCloud</td><td>In the browser</td><td>The sign-in page names rclone, the tool Binbo is built on.</td></tr>
+<tr><td>Box</td><td>In the browser</td><td>Free accounts accept files up to 250 MB.</td></tr>
+</tbody>
+</table></div>
+<p>Give each drive a name you will recognise, such as Personal or University.</p>
+</section>
+<section id="work-with-files">
+<h2>Work with files</h2>
+<p>Each drive has its own tab with its address and free space. You can sort a folder, find files in it by name, and preview images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in your browser.</p>
+<p>Select one file, a range or a whole folder, then download, move or trash them together. Files you delete go to the trash of that drive.</p>
+</section>
+<section id="show-several-drives-as-one">
+<h2>Show several drives as one</h2>
+<p>Choose <strong>Show as one drive</strong> on the Drives screen. You see one list of files and one figure for free space. Nothing is moved, and each file shows which drive it is on.</p>
+<ul>
+<li>A new file goes to the drive with the most room. It has to fit on that one drive.</li>
+<li>If one drive does not answer, you still see the others. Changes and syncing wait until it is back.</li>
+<li><strong>Separate</strong> undoes it. Your files stay, but sync pairs made on the combined drive are forgotten.</li>
+</ul>
+</section>
+<section id="sync-a-folder">
+<h2>Sync a folder</h2>
+<p>A pair links a folder on your PC to a folder in a drive.</p>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Direction</th><th scope="col">What happens</th></tr></thead>
+<tbody>
+<tr><td>Up</td><td>The drive becomes a copy of the folder on your PC</td></tr>
+<tr><td>Down</td><td>The folder on your PC becomes a copy of the drive</td></tr>
+<tr><td>Two-way</td><td>Changes go both ways</td></tr>
+</tbody>
+</table></div>
+<p>Run it by hand, every hour or every day.</p>
+<h3 id="sync-a-folder-review-before-the-first-sync">Review before the first sync</h3>
+<p>Binbo first shows every file it would add, update or remove. Nothing happens until you agree.</p>
+<h3 id="sync-a-folder-the-safety-stop">The safety stop</h3>
+<p>If a sync would remove more than 20% of the files, Binbo stops and asks you to type a confirmation. You can set this to 10% or 30%. Removed files go to the trash of the drive or to the Recycle Bin.</p>
+<h3 id="sync-a-folder-two-way-conflicts">Two-way conflicts</h3>
+<p>If a file changed on both sides, Binbo keeps both. The copy on your PC gets <code>.conflict</code> and a number in its name. In scheduled runs only new files are copied. Anything that would replace or remove a file waits for your review.</p>
+<h3 id="sync-a-folder-folders-that-are-skipped">Folders that are skipped</h3>
+<p>Binbo does not sync <code>node_modules</code>, <code>.venv</code>, <code>venv</code> and <code>__pycache__</code>, because they can be made again.</p>
+</section>
+<section id="use-a-drive-in-file-explorer">
+<h2>Use a drive in File Explorer</h2>
+<p>Binbo can give a drive its own letter. This needs <a href="https://winfsp.dev/">WinFsp</a>. You can read and write files there, and Binbo connects the drive again at each start until you turn it off.</p>
+</section>
+<section id="in-the-background">
+<h2>In the background</h2>
+<p>Closing the window keeps Binbo in the tray. Press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>B</kbd> to bring it back. Scheduled syncs run only while Binbo is open or in the tray. A sync that fails is tried again after 15 minutes.</p>
+</section>
+<section id="your-data">
+<h2>Your data</h2>
+<p>Binbo has no server and collects nothing. Its settings, logs and encrypted sign-ins are in <code>%LOCALAPPDATA%\app.binbo.desktop</code>. The password for them is in Windows Credential Manager. Uninstalling keeps your settings unless you tick the box to delete them.</p>
+</section>
+<section id="troubleshooting">
+<h2>Troubleshooting</h2>
+<h3 id="troubleshooting-google-signs-me-out-after-7-days">Google signs me out after 7 days</h3>
+<p>Your Google app is still in Testing. Open it in Google Cloud and choose <strong>Publish app</strong>, as shown in the <a href="/setup">setup guide</a>.</p>
+<h3 id="troubleshooting-google-says-the-app-is-not-verified">Google says the app is not verified</h3>
+<p>That is expected, because the app is your own. Choose <strong>Advanced</strong>, then <strong>Go to Binbo</strong>.</p>
+<h3 id="troubleshooting-a-drive-needs-a-new-sign-in">A drive needs a new sign-in</h3>
+<p>Choose <strong>Reconnect</strong> on the Drives screen and use the same account. Your pairs stay, and each one waits for a new review.</p>
+<h3 id="troubleshooting-a-changed-file-on-mega-was-not-noticed">A changed file on MEGA was not noticed</h3>
+<p>MEGA does not keep edit times, so Binbo sees a change only if the size is different. Upload the file by hand.</p>
+<h3 id="troubleshooting-something-else">Something else</h3>
+<p>Use <strong>Copy diagnostics</strong> under <strong>Settings > About and help</strong>, then <a href="https://github.com/Abudora-0/binbo/issues">open an issue</a>. It leaves out account names, sign-ins and folder paths, but an error message in it can contain a file name.</p>
+</section>
+  </article>
+</main>
+
+<footer class="footer">
+      <div class="footer-top">
+        <div class="footer-about">
+          <a class="brand" href="/"><img src="/assets/mark.svg" width="36" height="36" alt="" /><span>binbo</span></a>
+          <p>Every Google Drive you have, in one window. Free for Windows 10 and 11.</p>
+          <a class="btn" href="/download">Download for Windows</a>
+        </div>
+        <nav aria-labelledby="footer-product">
+          <h2 id="footer-product">Product</h2>
+          <ul>
+            <li><a href="/#preview">File preview</a></li>
+            <li><a href="/#review">Dry-run review</a></li>
+            <li><a href="/#sync">Folder sync</a></li>
+            <li><a href="/#background">Tray and checks</a></li>
+            <li><a href="/#specs">Specifications</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="footer-help">
+          <h2 id="footer-help">Help</h2>
+          <ul>
+            <li><a href="/docs" aria-current="page">Docs</a></li>
+            <li><a href="/setup">Google setup guide</a></li>
+            <li><a href="/docs#troubleshooting">Troubleshooting</a></li>
+            <li><a href="https://github.com/Abudora-0/binbo/issues" rel="noopener">Report a problem</a></li>
+            <li><a href="/privacy">Privacy policy</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="footer-project">
+          <h2 id="footer-project">Project</h2>
+          <ul>
+            <li><a href="https://github.com/Abudora-0/binbo" rel="noopener">Source on GitHub</a></li>
+            <li><a href="https://github.com/Abudora-0/binbo/blob/main/LICENSE" rel="noopener">MIT license</a></li>
+            <li><a href="/support">Support Binbo</a></li>
+            <li><a href="https://rclone.org/" rel="noopener">Built on rclone</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <p>&copy; 2026 Binbo</p>
+        <p>Not affiliated with or endorsed by Google. Google Drive is a trademark of Google LLC.</p>
+      </div>
+    </footer>
+</body>
+</html>

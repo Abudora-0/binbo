@@ -1984,7 +1984,7 @@ body:has(> .doc-page) {
 /* Narrower screens */
 
 @media (max-width: 1000px) {
-  .nav,
+  .nav a:not(.keep),
   .total {
     display: none;
   }

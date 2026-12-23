@@ -1,10 +1,21 @@
 {
   "cleanUrls": true,
-  "redirects": [{ "source": "/download", "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.4.0/Binbo_1.4.0_x64-setup.exe", "permanent": false }],
+  "redirects": [
+    {
+      "source": "/download",
+      "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.4.0/Binbo_1.4.0_x64-setup.exe",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/assets/fonts/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ]
 }
