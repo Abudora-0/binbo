@@ -11,10 +11,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PhoneApp } from "./phone/PhoneApp";
 import { TrayMenu } from "./screens/tray/TrayMenu";
 
-// Both windows load this page; the label says which one this is.
-const Root = getCurrentWindow().label === "tray" ? TrayMenu : App;
+// The phone and both desktop windows load this page.
+const phone = /Android/.test(navigator.userAgent);
+const Root = phone ? PhoneApp : getCurrentWindow().label === "tray" ? TrayMenu : App;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

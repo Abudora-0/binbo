@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{
+    combined::Member,
     db::{Account, Db},
     drive::Root,
     error::{Error, Result},
@@ -315,6 +316,18 @@ pub fn root(db: &Db, id: i64) -> Result<Root> {
     Ok(Root::combined(holders.iter().map(|holder| {
         Root::cloud(holder.provider, &holder.rclone_remote_name)
     })))
+}
+
+/// The drives that hold an account's files, ready to be listed.
+pub fn members(db: &Db, id: i64) -> Result<Vec<Member>> {
+    Ok(holders(db, &find(db, id)?)?
+        .into_iter()
+        .map(|holder| Member {
+            root: Root::cloud(holder.provider, &holder.rclone_remote_name),
+            id: holder.id,
+            name: holder.display_name,
+        })
+        .collect())
 }
 
 /// Whether two accounts reach any of the same files.

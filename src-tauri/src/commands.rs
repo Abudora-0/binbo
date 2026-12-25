@@ -142,15 +142,7 @@ impl App {
 
     /// The engine connection and the drives that hold an account's files.
     fn members(&self, account_id: i64) -> Result<(Client, Vec<Member>)> {
-        let account = accounts::find(&self.db, account_id)?;
-        let members = accounts::holders(&self.db, &account)?
-            .into_iter()
-            .map(|holder| Member {
-                root: Root::cloud(holder.provider, &holder.rclone_remote_name),
-                id: holder.id,
-                name: holder.display_name,
-            })
-            .collect();
+        let members = accounts::members(&self.db, account_id)?;
         Ok((self.engine.client()?, members))
     }
 

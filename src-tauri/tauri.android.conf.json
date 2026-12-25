@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "app.binbo.android",
+  "build": {
+    "beforeBuildCommand": "node scripts/android-rclone.mjs && pnpm build"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "Binbo" }]
+  },
+  "bundle": {
+    "externalBin": []
+  }
+}
