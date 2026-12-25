@@ -14,7 +14,7 @@ export function statusLine(pairs: Pair[], paused: boolean, engineFailed: boolean
   return `${state} · last checked ${lower(when)}`;
 }
 
-/** The most pressing thing about the pairs. "All in step" only when every one is. */
+/** The most pressing thing about the pairs. "All synced" only when every one is. */
 function overall(pairs: Pair[]): string {
   if (pairs.length === 0) return "Nothing to sync yet";
   const count = (test: (pair: Pair) => boolean) => pairs.filter(test).length;
@@ -29,7 +29,7 @@ function overall(pairs: Pair[]): string {
     [count((pair) => !pair.lastStatus), (n) => `${plural(n, "pair")} not synced yet`],
   ];
   const first = cases.find(([n]) => n > 0);
-  return first ? first[1](first[0]) : "All in step";
+  return first ? first[1](first[0]) : "All synced";
 }
 
 /** A scheduled pair does nothing until its first review. */

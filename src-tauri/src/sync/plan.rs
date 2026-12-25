@@ -10,7 +10,10 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    task,
+};
 
 use super::{twoway, Mode, Settings, EXCLUDED};
 use crate::{
@@ -99,6 +102,58 @@ pub struct Plan {
     pub google_skipped: u64,
     pub limit_percent: u64,
     pub two_way: Option<TwoWay>,
+    /// Files and folders the check looked at, to judge how far the next one is.
+    pub listed: u64,
+}
+
+/// Told how many files and folders a check has looked at so far.
+pub type Looked<'a> = &'a (dyn Fn(u64) + Send + Sync);
+
+/// About how many files and folders a check of a pair will look at: those in the
+/// folder on this PC, and as many again in the drive.
+pub async fn estimate(local_path: &str) -> u64 {
+    let root = PathBuf::from(local_path);
+    task::spawn_blocking(move || 2 * count_entries(&root))
+        .await
+        .unwrap_or(0)
+}
+
+fn count_entries(root: &Path) -> u64 {
+    let mut folders = vec![root.to_owned()];
+    let mut entries = 0;
+    while let Some(folder) = folders.pop() {
+        let Ok(here) = fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in here.flatten() {
+            let skipped = EXCLUDED
+                .iter()
+                .any(|rule| rule.trim_end_matches("/**") == entry.file_name().to_string_lossy());
+            if skipped {
+                continue;
+            }
+            entries += 1;
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                folders.push(entry.path());
+            }
+        }
+    }
+    entries
+}
+
+/// The count of files and folders looked at, if a log line is a progress report.
+pub(super) fn listed(line: &str) -> Option<u64> {
+    #[derive(Deserialize)]
+    struct Line {
+        stats: Stats,
+    }
+    #[derive(Deserialize)]
+    struct Stats {
+        listed: u64,
+    }
+    serde_json::from_str::<Line>(line)
+        .ok()
+        .map(|line| line.stats.listed)
 }
 
 impl Plan {
@@ -179,14 +234,15 @@ pub async fn build(
     settings: &Settings,
     limit_percent: u64,
     state: Option<&Path>,
+    looked: Looked<'_>,
 ) -> Result<Plan> {
     check_drive_folder(engine, drive, settings).await?;
     let (source, destination) = endpoints(drive, settings);
     let mut plan = if settings.mode == Mode::TwoWay {
-        twoway::plan(engine, &source, &destination, state).await?
+        twoway::plan(engine, &source, &destination, state, looked).await?
     } else if drive.is_combined() {
         let (mut plan, (present, repeated)) = tokio::try_join!(
-            dry_run(engine, &source, &destination, &[]),
+            dry_run(engine, &source, &destination, &[], looked),
             present_files(engine, drive, settings),
         )?;
         expect_all_seen(&plan, &present, settings.mode)?;
@@ -196,7 +252,7 @@ pub async fn build(
         }
         plan
     } else {
-        dry_run(engine, &source, &destination, &[]).await?
+        dry_run(engine, &source, &destination, &[], looked).await?
     };
     plan.limit_percent = limit_percent;
     if settings.skip_gdocs {
@@ -329,12 +385,14 @@ pub(super) async fn dry_run(
     source: &str,
     destination: &str,
     options: &[&str],
+    looked: Looked<'_>,
 ) -> Result<Plan> {
     let report = Scratch(env::temp_dir().join(format!("binbo-plan-{}.txt", random::hex::<8>()?)));
     let mut command = engine.command()?;
     command
         .args(["sync", source, destination, "--dry-run"])
-        .args(["--use-json-log", "--log-level", "NOTICE", "--stats", "0"])
+        .args(["--use-json-log", "--log-level", "NOTICE"])
+        .args(["--stats", "300ms", "--stats-log-level", "NOTICE"])
         .args(["--retries", "1", "--create-empty-src-dirs", "--fast-list"])
         .args(EXCLUDED.iter().flat_map(|rule| ["--exclude", *rule]))
         .args(options)
@@ -350,7 +408,13 @@ pub(super) async fn dry_run(
     let mut lines = BufReader::new(stderr).lines();
     let mut log = Log::default();
     while let Some(line) = lines.next_line().await? {
-        log.read(&line);
+        match listed(&line) {
+            Some(count) => {
+                log.listed = count;
+                looked(count);
+            }
+            None => log.read(&line),
+        }
     }
 
     if !child.wait().await?.success() {
@@ -368,6 +432,7 @@ struct Log {
     extra_folders: Vec<String>,
     shared_names: u64,
     error: Option<String>,
+    listed: u64,
 }
 
 impl Log {
@@ -419,6 +484,7 @@ fn parse(combined: &str, log: Log) -> Result<Plan> {
         .collect();
     let mut plan = Plan {
         extra_folders: log.extra_folders,
+        listed: log.listed,
         shared_names: log.shared_names,
         ..Plan::default()
     };

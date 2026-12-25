@@ -39,6 +39,18 @@
   --drive-3-tint: #d6eaf9;
   --drive-3-on: #0b1b33;
   --drive-3-icon: #4da3e8;
+  --drive-4: #d63a32;
+  --drive-4-tint: #f9dcda;
+  --drive-4-on: #ffffff;
+  --drive-4-icon: #e0443c;
+  --drive-5: #25c24c;
+  --drive-5-tint: #d3f6da;
+  --drive-5-on: #06240e;
+  --drive-5-icon: #2fd655;
+  --drive-6: #7a52cc;
+  --drive-6-tint: #e8defa;
+  --drive-6-on: #ffffff;
+  --drive-6-icon: #8a63d6;
 
   --logo-file-left: #2e9e5b;
   --logo-file-left-lines: #ffffff;
@@ -138,6 +150,18 @@
   --drive-3-tint: #1b3a52;
   --drive-3-on: #0b1b33;
   --drive-3-icon: #79bff0;
+  --drive-4: #ff7a70;
+  --drive-4-tint: #4c201d;
+  --drive-4-on: #2c0806;
+  --drive-4-icon: #ff7a70;
+  --drive-5: #5cf07a;
+  --drive-5-tint: #174a25;
+  --drive-5-on: #04200b;
+  --drive-5-icon: #5cf07a;
+  --drive-6: #b79bf5;
+  --drive-6-tint: #32265a;
+  --drive-6-on: #160b33;
+  --drive-6-icon: #b79bf5;
 
   --logo-file-left: #5fcb8a;
   --logo-file-left-lines: #08210f;

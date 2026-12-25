@@ -7,7 +7,6 @@ use crate::{
     db::{Account, Db},
     drive::Root,
     error::{Error, Result},
-    filen,
     google::{self, Change, Credentials, TrashedFile},
     identity,
     koofr::Koofr,
@@ -26,9 +25,14 @@ const MAX_NAME_LENGTH: usize = 40;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Login {
+    /// For Backblaze the ID of an application key.
     pub email: String,
-    /// For Koofr this is one made for Binbo, as it takes no other from an app.
+    /// For Koofr this is one made for Binbo, as it takes no other from an app. For
+    /// Backblaze the application key itself.
     pub password: String,
+    /// The Backblaze bucket the drive shows.
+    #[serde(default)]
+    pub bucket: String,
     /// The code of an account with two-step sign-in. Only good for half a minute.
     #[serde(default)]
     pub code: String,
@@ -47,7 +51,19 @@ impl Access {
     pub fn new(db: &Db, provider: Provider, login: Option<Login>) -> Result<Self> {
         match provider {
             Provider::Google => Ok(Self::Google(google::credentials(db)?)),
-            Provider::Mega | Provider::Koofr | Provider::Filen => match login {
+            Provider::Backblaze => match login {
+                Some(login)
+                    if !login.email.trim().is_empty()
+                        && !login.password.trim().is_empty()
+                        && !login.bucket.trim().is_empty() =>
+                {
+                    Ok(Self::Typed(provider, login))
+                }
+                _ => Err(Error::Invalid(
+                    "Enter the key ID, application key and bucket name.".into(),
+                )),
+            },
+            Provider::Mega | Provider::Koofr => match login {
                 Some(login) if !login.email.trim().is_empty() && !login.password.is_empty() => {
                     Ok(Self::Typed(provider, login))
                 }
@@ -56,7 +72,7 @@ impl Access {
                     provider.name()
                 ))),
             },
-            Provider::Pcloud | Provider::Box => Err(Error::Invalid(format!(
+            Provider::Filen | Provider::Pcloud | Provider::Box => Err(Error::Invalid(format!(
                 "Binbo no longer signs in to {}. The files there are untouched.",
                 provider.name()
             ))),
@@ -95,10 +111,10 @@ impl Access {
                 "user": email,
                 "password": login.password.trim(),
             }),
-            Provider::Filen => json!({
-                "email": email,
-                "password": login.password,
-                "api_key": filen::api_key(email, &login.password, code).await?,
+            Provider::Backblaze => json!({
+                "account": email,
+                "key": login.password.trim(),
+                "bucket": login.bucket.trim(),
             }),
             _ => json!({
                 "user": email,
@@ -127,16 +143,10 @@ pub async fn connect(
     let parameters = access.parameters(engine, view).await?;
     let client = engine.client()?;
 
-    let params = json!({
-        "name": remote,
-        "type": provider.backend(),
-        "parameters": parameters,
-        "opt": { "obscure": true },
-    });
     let signed_in = async {
-        client.call::<Value>("config/create", params).await?;
+        create(&client, provider, &remote, &parameters).await?;
         // Prove the sign-in works before keeping the account.
-        prove(&client, &remote).await
+        prove(&client, provider, &remote).await
     };
     let result = match signed_in.await {
         Ok(()) => db.insert_account(name, &remote, provider),
@@ -151,10 +161,65 @@ pub async fn connect(
                 account
             })),
         Err(error) => {
-            if let Err(error) = client.delete_remote(&remote).await {
-                log::warn!("could not remove unused remote {remote}: {error}");
-            }
+            discard(&client, provider, &remote).await;
             Err(error)
+        }
+    }
+}
+
+/// The remote that holds a Backblaze key. The account's own remote is an alias into
+/// one bucket of it, so paths start inside the bucket.
+fn key_remote(remote: &str) -> String {
+    format!("{remote}_key")
+}
+
+/// The rclone remotes one account needs: name, type and settings.
+fn remotes(
+    provider: Provider,
+    remote: &str,
+    parameters: &Value,
+) -> Vec<(String, &'static str, Value)> {
+    if provider != Provider::Backblaze {
+        return vec![(remote.to_owned(), provider.backend(), parameters.clone())];
+    }
+    let base = key_remote(remote);
+    let bucket = parameters["bucket"].as_str().unwrap_or_default();
+    let alias = json!({ "remote": format!("{base}:{bucket}") });
+    // Removed and replaced files are hidden, which keeps them to be brought back.
+    let key = json!({
+        "account": parameters["account"],
+        "key": parameters["key"],
+        "hard_delete": "false",
+    });
+    vec![
+        (base, provider.backend(), key),
+        (remote.to_owned(), "alias", alias),
+    ]
+}
+
+async fn create(
+    client: &Client,
+    provider: Provider,
+    remote: &str,
+    parameters: &Value,
+) -> Result<()> {
+    for (name, kind, parameters) in remotes(provider, remote, parameters) {
+        let params = json!({
+            "name": name,
+            "type": kind,
+            "parameters": parameters,
+            "opt": { "obscure": true },
+        });
+        client.call::<Value>("config/create", params).await?;
+    }
+    Ok(())
+}
+
+/// Removes remotes nothing will use, so a failure is only worth noting.
+async fn discard(client: &Client, provider: Provider, remote: &str) {
+    for (name, _, _) in remotes(provider, remote, &Value::Null) {
+        if let Err(error) = client.delete_remote(&name).await {
+            log::warn!("could not remove unused remote {name}: {error}");
         }
     }
 }
@@ -170,11 +235,18 @@ pub async fn identify(db: &Db, client: &Client, id: i64) -> Result<Account> {
     let email = match account.provider {
         // There is nobody to ask.
         Provider::Combined | Provider::Pcloud | Provider::Box => return Ok(account),
+        // A key has no address, so the drive is labelled with its bucket.
+        Provider::Backblaze => {
+            let target = typed_email(client, remote, "remote").await?;
+            target
+                .split_once(':')
+                .map_or_else(String::new, |(_, bucket)| bucket.to_owned())
+        }
         Provider::Mega | Provider::Koofr => typed_email(client, remote, "user").await?,
         Provider::Filen => typed_email(client, remote, "email").await?,
         Provider::Google => {
             // Has rclone renew the token first, if it has run out.
-            prove(client, remote).await?;
+            prove(client, account.provider, remote).await?;
             identity::email(&token(client, remote).await?).await?
         }
     };
@@ -201,6 +273,13 @@ pub fn expect_members(db: &Db, id: Option<i64>, members: &[i64]) -> Result<()> {
     }
     for (index, member) in members.iter().enumerate() {
         let account = find(db, *member)?;
+        if account.provider == Provider::Backblaze {
+            return Err(Error::Invalid(format!(
+                "{} cannot be combined: Backblaze does not report free space, so it would \
+                 get every new file.",
+                account.display_name
+            )));
+        }
         if account.provider == Provider::Combined || members[..index].contains(member) {
             return Err(Error::Invalid(format!(
                 "{} cannot be added here.",
@@ -259,7 +338,7 @@ pub async fn read_file(
         return Ok(part);
     }
     // The token has run out. Asking Drive anything makes rclone renew it.
-    prove(client, &remote).await?;
+    prove(client, Provider::Google, &remote).await?;
     google::read_file(&token(client, &remote).await?, file, start, limit)
         .await?
         .ok_or_else(signed_out)
@@ -286,7 +365,7 @@ pub async fn change_google_file(
         .await?
         .is_none()
     {
-        prove(client, remote).await?;
+        prove(client, Provider::Google, remote).await?;
         google::change_file(&token(client, remote).await?, file, change)
             .await?
             .ok_or_else(signed_out)?;
@@ -300,7 +379,7 @@ pub async fn google_trash(client: &Client, remote: &str) -> Result<(Vec<TrashedF
     if let Some(trash) = google::trash(&token(client, remote).await?).await? {
         return Ok(trash);
     }
-    prove(client, remote).await?;
+    prove(client, Provider::Google, remote).await?;
     google::trash(&token(client, remote).await?)
         .await?
         .ok_or_else(signed_out)
@@ -356,17 +435,30 @@ pub async fn reconnect(
     let remote = find(db, id)?.rclone_remote_name;
     let mut parameters = access.parameters(engine, view).await?;
     let client = engine.client()?;
-    if let Access::Typed(provider, _) = access {
-        parameters = tried(&client, provider, parameters).await?;
-    }
+    let provider_of_typed = match access {
+        Access::Typed(provider, _) => {
+            parameters = tried(&client, provider, parameters).await?;
+            Some(provider)
+        }
+        Access::Google(_) => None,
+    };
 
-    let params = json!({
-        "name": remote,
-        "parameters": parameters,
-        // Passwords were obscured when they were tried.
-        "opt": { "noObscure": true },
-    });
-    client.call::<Value>("config/update", params).await?;
+    let updates = match provider_of_typed {
+        Some(Provider::Backblaze) => remotes(Provider::Backblaze, &remote, &parameters)
+            .into_iter()
+            .map(|(name, _, parameters)| (name, parameters))
+            .collect(),
+        _ => vec![(remote.clone(), parameters)],
+    };
+    for (name, parameters) in updates {
+        let params = json!({
+            "name": name,
+            "parameters": parameters,
+            // Passwords were obscured when they were tried.
+            "opt": { "noObscure": true },
+        });
+        client.call::<Value>("config/update", params).await?;
+    }
     // rclone keeps the connections it has opened, with the token they started with.
     forget_connections(&client).await
 }
@@ -375,22 +467,18 @@ pub async fn reconnect(
 /// that leaves is handed on, as MEGA takes a two-step code for one sign-in only.
 async fn tried(client: &Client, provider: Provider, parameters: Value) -> Result<Value> {
     let trial = new_remote(provider)?;
-    let params = json!({
-        "name": trial,
-        "type": provider.backend(),
-        "parameters": parameters,
-        "opt": { "obscure": true },
-    });
     let signed_in = async {
-        client.call::<Value>("config/create", params).await?;
-        prove(client, &trial).await?;
+        create(client, provider, &trial, &parameters).await?;
+        prove(client, provider, &trial).await?;
         config(client, &trial).await
     }
     .await;
-    if let Err(error) = client.delete_remote(&trial).await {
-        log::warn!("could not remove unused remote {trial}: {error}");
-    }
+    discard(client, provider, &trial).await;
     let mut session = signed_in?;
+    // A Backblaze key needs no session, and nothing in it is stored obscured.
+    if provider == Provider::Backblaze {
+        return Ok(parameters);
+    }
     if let Some(settings) = session.as_object_mut() {
         settings.remove("type");
         if provider == Provider::Mega {
@@ -408,10 +496,15 @@ async fn forget_connections(client: &Client) -> Result<()> {
 /// Checks that the service answers after a sign-in.
 pub async fn check(db: &Db, client: &Client, id: i64) -> Result<()> {
     let account = find(db, id)?;
-    prove(client, &account.rclone_remote_name).await
+    prove(client, account.provider, &account.rclone_remote_name).await
 }
 
-async fn prove(client: &Client, remote: &str) -> Result<()> {
+async fn prove(client: &Client, provider: Provider, remote: &str) -> Result<()> {
+    // Backblaze cannot report its space, so the bucket is listed instead.
+    if provider == Provider::Backblaze {
+        client.list(&format!("{remote}:"), "").await?;
+        return Ok(());
+    }
     client
         .call::<Value>("operations/about", json!({ "fs": format!("{remote}:") }))
         .await?;
@@ -449,6 +542,11 @@ pub async fn remove(db: &Db, client: &Client, id: i64) -> Result<()> {
     if account.provider != Provider::Combined {
         // The token goes first: if that fails, the account stays visible and can be retried.
         client.delete_remote(&account.rclone_remote_name).await?;
+        if account.provider == Provider::Backblaze {
+            client
+                .delete_remote(&key_remote(&account.rclone_remote_name))
+                .await?;
+        }
     }
     db.delete_account(id)
 }

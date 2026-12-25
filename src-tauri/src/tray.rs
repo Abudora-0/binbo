@@ -29,7 +29,7 @@ const SAME_CLICK: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Badge {
-    InStep,
+    Synced,
     Syncing,
     Review,
     Problem,
@@ -61,13 +61,13 @@ impl Badge {
         }) {
             Self::Review
         } else {
-            Self::InStep
+            Self::Synced
         }
     }
 
     fn picture(self) -> &'static [u8] {
         match self {
-            Self::InStep => include_bytes!("../icons/tray/in-step.png"),
+            Self::Synced => include_bytes!("../icons/tray/in-step.png"),
             Self::Syncing => include_bytes!("../icons/tray/syncing.png"),
             Self::Review => include_bytes!("../icons/tray/review.png"),
             Self::Problem => include_bytes!("../icons/tray/problem.png"),
@@ -78,15 +78,15 @@ impl Badge {
     fn tooltip(self, pairs: &[PairView]) -> &'static str {
         match self {
             // The icon is also calm when there is simply nothing to report.
-            Self::InStep if pairs.is_empty() => "Binbo: nothing to sync yet",
-            Self::InStep
+            Self::Synced if pairs.is_empty() => "Binbo: nothing to sync yet",
+            Self::Synced
                 if pairs
                     .iter()
                     .any(|view| view.pair.last_status != Some(Outcome::Ok)) =>
             {
                 "Binbo: not everything is synced"
             }
-            Self::InStep => "Binbo: in step",
+            Self::Synced => "Binbo: synced",
             Self::Syncing => "Binbo: syncing",
             Self::Review => "Binbo: needs your review",
             Self::Problem => "Binbo: something went wrong",
@@ -126,7 +126,7 @@ impl Popup {
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Popup::default());
     TrayIconBuilder::with_id(ICON_ID)
-        .icon(Image::from_bytes(Badge::InStep.picture())?)
+        .icon(Image::from_bytes(Badge::Synced.picture())?)
         .tooltip("Binbo")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -314,8 +314,8 @@ mod tests {
         let waiting = view(Schedule::Hourly, false, None);
         let draft = view(Schedule::Manual, false, None);
 
-        assert_eq!(Badge::of(false, false, &[]), Badge::InStep);
-        assert_eq!(Badge::of(false, false, &[fine, draft]), Badge::InStep);
+        assert_eq!(Badge::of(false, false, &[]), Badge::Synced);
+        assert_eq!(Badge::of(false, false, &[fine, draft]), Badge::Synced);
         assert_eq!(Badge::of(false, false, &[waiting]), Badge::Review);
         let both = [view(Schedule::Hourly, false, None), failed];
         assert_eq!(Badge::of(false, false, &both), Badge::Problem);
@@ -326,10 +326,10 @@ mod tests {
     #[test]
     fn the_tooltip_says_in_step_only_when_every_pair_is() {
         let fine = || view(Schedule::Manual, true, Some(Outcome::Ok));
-        let tooltip = |pairs: &[PairView]| Badge::InStep.tooltip(pairs);
+        let tooltip = |pairs: &[PairView]| Badge::Synced.tooltip(pairs);
 
         assert_eq!(tooltip(&[]), "Binbo: nothing to sync yet");
-        assert_eq!(tooltip(&[fine()]), "Binbo: in step");
+        assert_eq!(tooltip(&[fine()]), "Binbo: synced");
         let unrun = [fine(), view(Schedule::Manual, false, None)];
         assert_eq!(tooltip(&unrun), "Binbo: not everything is synced");
         let cancelled = [view(Schedule::Manual, true, Some(Outcome::Cancelled))];

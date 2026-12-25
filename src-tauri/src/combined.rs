@@ -113,10 +113,24 @@ fn missing_folder() -> Error {
 }
 
 pub async fn list(client: &Client, members: &[Member], path: &str) -> Result<Listing> {
+    gather(members, look(client, members, path).await)
+}
+
+/// Everything in every member, so that a search can look through it.
+pub async fn everything(client: &Client, members: &[Member]) -> Result<Listing> {
+    let answers = ask(members, |member| {
+        let client = client.clone();
+        async move { drive::everything(&client, &member.root).await.map(Some) }
+    })
+    .await;
+    gather(members, answers)
+}
+
+fn gather(members: &[Member], answers: Vec<Result<Seen>>) -> Result<Listing> {
     let mut found = Vec::new();
     let mut missing = Vec::new();
     let mut failure = None;
-    for (member, answer) in members.iter().zip(look(client, members, path).await) {
+    for (member, answer) in members.iter().zip(answers) {
         match answer {
             Ok(Some(entries)) => found.push((member.id, entries)),
             Ok(None) => {}
@@ -138,15 +152,13 @@ pub async fn list(client: &Client, members: &[Member], path: &str) -> Result<Lis
     })
 }
 
-/// Folders with the same name become one. A drive that has several of that name keeps
-/// them apart, as there is no telling which one the others belong to.
 fn merge(found: Vec<(i64, Vec<Entry>)>) -> Vec<Row> {
     let mut repeated = HashSet::new();
     for (_, entries) in &found {
         let mut names = HashSet::new();
         for entry in entries.iter().filter(|entry| entry.is_dir) {
-            if !names.insert(&entry.name) {
-                repeated.insert(entry.name.clone());
+            if !names.insert(&entry.path) {
+                repeated.insert(entry.path.clone());
             }
         }
     }
@@ -155,8 +167,8 @@ fn merge(found: Vec<(i64, Vec<Entry>)>) -> Vec<Row> {
     let mut folders: HashMap<String, usize> = HashMap::new();
     for (drive, entries) in found {
         for entry in entries {
-            if entry.is_dir && !repeated.contains(&entry.name) {
-                if let Some(at) = folders.get(&entry.name) {
+            if entry.is_dir && !repeated.contains(&entry.path) {
+                if let Some(at) = folders.get(&entry.path) {
                     let row = &mut rows[*at];
                     row.drives.push(drive);
                     // Each drive has its own id for the folder, so none stands for all.
@@ -166,7 +178,7 @@ fn merge(found: Vec<(i64, Vec<Entry>)>) -> Vec<Row> {
                     }
                     continue;
                 }
-                folders.insert(entry.name.clone(), rows.len());
+                folders.insert(entry.path.clone(), rows.len());
             }
             rows.push(Row {
                 entry,

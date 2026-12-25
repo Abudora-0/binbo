@@ -40,6 +40,7 @@ const SECTIONS = [
   ["setup", "Setup checklist", "var(--drive-1-icon)"],
   ["google", "Google connection", "var(--drive-0-icon)"],
   ["safety", "Safety", "var(--drive-2-icon)"],
+  ["syncing", "Syncing", "var(--drive-3-icon)"],
   ["speed", "Speed and limits", "var(--drive-1-icon)"],
   ["startup", "Startup and tray", "var(--drive-3-icon)"],
   ["mounts", "Mounting drives", "var(--drive-0-icon)"],
@@ -55,7 +56,15 @@ const REMOVAL_LIMITS: [number, string][] = [10, 20, 30].map((n) => [n, `${n}%`])
 const UPLOAD_LIMITS: [number, string][] = [[0, "No limit"], [1, "1 MB/s"], [5, "5 MB/s"], [10, "10 MB/s"]];
 const THEMES: [ThemeChoice, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 const UPDATE_CHOICES: ["ask" | "auto", string][] = [["ask", "Ask me"], ["auto", "Update by itself"]];
+const SYNC_NOW_CHOICES: ["ask" | "sync", string][] = [["ask", "Show changes first"], ["sync", "Sync right away"]];
 const MAX_TRANSFERS = 16;
+const DAY = 24 * 60;
+
+/** Moves a time of day, going round at midnight. */
+const shifted = (minutes: number, by: number) => (minutes + by + DAY) % DAY;
+
+const clockTime = (minutes: number) =>
+  new Date(2000, 0, 1, 0, minutes).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export function SettingsScreen(props: Props) {
   const { preferences, error, onChange, client, connected, onClientSaved, engine, shortcut, mounts } = props;
@@ -123,6 +132,40 @@ export function SettingsScreen(props: Props) {
             <Row title="Removed files go to the trash, never for good">
               <span className="pill">Always on</span>
             </Row>
+          </Card>
+
+          <Card id="syncing" title="Syncing">
+            <Row title="Sync now" note="Removals always wait for you, either way">
+              <Chips
+                label="What Sync now does"
+                value={preferences.syncWithoutAsking ? "sync" : "ask"}
+                options={SYNC_NOW_CHOICES}
+                onChange={(choice) => onChange({ syncWithoutAsking: choice === "sync" })}
+              />
+            </Row>
+            <Row
+              title="Sync once a day by itself"
+              note="Binbo opens, syncs your folders and closes again. A missed time is caught up later."
+            >
+              <Switch
+                label="Sync once a day by itself"
+                on={preferences.dailyRun}
+                onChange={(dailyRun) => onChange({ dailyRun })}
+              />
+            </Row>
+            {preferences.dailyRun && (
+              <Row title="At" note="It stays open only if something needs you">
+                <div className="stepper">
+                  <button aria-label="Half an hour earlier" onClick={() => onChange({ dailyRunAt: shifted(preferences.dailyRunAt, -30) })}>
+                    −
+                  </button>
+                  <output className="time" aria-live="polite">{clockTime(preferences.dailyRunAt)}</output>
+                  <button aria-label="Half an hour later" onClick={() => onChange({ dailyRunAt: shifted(preferences.dailyRunAt, 30) })}>
+                    +
+                  </button>
+                </div>
+              </Row>
+            )}
           </Card>
 
           <Card id="speed" title="Speed and limits">

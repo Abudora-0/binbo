@@ -56,9 +56,16 @@ async fn fixture(mode: Mode) -> Fixture {
 impl Fixture {
     async fn plan(&self) -> Plan {
         let state = Some(self.state.path());
-        plan::build(&self.engine, &self.drive, &self.settings, 20, state)
-            .await
-            .unwrap()
+        plan::build(
+            &self.engine,
+            &self.drive,
+            &self.settings,
+            20,
+            state,
+            &|_| {},
+        )
+        .await
+        .unwrap()
     }
 
     async fn run(&self, reviewed: &Plan) -> Report {
@@ -202,7 +209,16 @@ async fn a_missing_source_fails_without_removing() {
     let fixture = fixture(Mode::OneWayDown).await;
     put(fixture.local.path(), "keep.txt", "mine", 1);
 
-    let try_plan = || plan::build(&fixture.engine, &fixture.drive, &fixture.settings, 20, None);
+    let try_plan = || {
+        plan::build(
+            &fixture.engine,
+            &fixture.drive,
+            &fixture.settings,
+            20,
+            None,
+            &|_| {},
+        )
+    };
     // The drive folder was never created.
     assert!(try_plan().await.is_err());
     // Nor may a file take its place.
@@ -748,7 +764,15 @@ async fn a_silent_part_of_a_combined_drive_stops_the_sync() {
             Root::local(fixture.remote.path()),
             Root::local(Path::new("no_such_remote:")),
         ]);
-        let plan = plan::build(&fixture.engine, &fixture.drive, &fixture.settings, 20, None).await;
+        let plan = plan::build(
+            &fixture.engine,
+            &fixture.drive,
+            &fixture.settings,
+            20,
+            None,
+            &|_| {},
+        )
+        .await;
         assert!(plan.is_err());
         assert!(fixture.local.path().join("elsewhere.txt").exists());
     }

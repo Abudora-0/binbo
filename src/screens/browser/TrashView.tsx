@@ -173,7 +173,11 @@ export function TrashView({ account, accounts, onClose, onRestored }: Props) {
           .map((holder) => (
             <div key={holder.id} className="trash-elsewhere">
               <DriveBadge account={holder} />
-              <span>Binbo cannot look into the {serviceName(holder)} trash.</span>
+              <span>
+                {holder.provider === "backblaze"
+                  ? "Removed files stay hidden in the bucket, and still count as storage. Bring them back on the website."
+                  : `Binbo cannot look into the ${serviceName(holder)} trash.`}
+              </span>
               <button onClick={() => void openPage(holder)}>
                 <Icon name="external" />
                 Open {serviceName(holder)}

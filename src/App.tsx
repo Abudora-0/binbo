@@ -200,6 +200,7 @@ export function App() {
             loadError={sync.error}
             ready={ready}
             paused={desktop.paused}
+            syncWithoutAsking={settings.preferences?.syncWithoutAsking ?? false}
             onResume={resume}
             onPairsChanged={sync.reload}
           />

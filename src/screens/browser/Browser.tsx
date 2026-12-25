@@ -43,6 +43,7 @@ import { MoveDialog } from "./MoveDialog";
 import { countText, Pager, usePaging } from "./paging";
 import { Placeholder } from "./Placeholder";
 import { PreviewDialog } from "./PreviewDialog";
+import { folderOf, SearchResults } from "./Search";
 import { SelectedPanel, type Action } from "./SelectedPanel";
 import { SelectionPanel } from "./SelectionPanel";
 import { TrashDialog } from "./TrashDialog";
@@ -80,21 +81,24 @@ type Open =
 
 /** Kept from one folder to the next, as each folder is a fresh screen. */
 let lastSort: Sort = { by: "name", descending: false };
+/** An item found by searching, to be picked once its folder is shown. */
+let found: { accountId: number; path: string } | null = null;
 
 export function Browser(props: Props) {
   const { account, accounts, free, path, revision, transfers, pairs, mounts, takeFocus, onNavigate, onChanged, onTrash } = props;
   const { entries, missing, error, loading } = useFolder(account.id, path, revision);
   const [sort, setSort] = useState(lastSort);
   const [wanted, setWanted] = useState("");
-  const rows = useMemo(() => {
-    const words = wanted.trim().toLowerCase();
-    return (
-      sortEntries(entries ?? [], sort)
-        .filter((entry) => displayName(entry).toLowerCase().includes(words))
-        // A name can be there twice, and two services can use the same id.
-        .map((entry) => ({ key: `${entry.drives[0]}:${entry.isDir}:${entry.id ?? entry.name}`, entry }))
-    );
-  }, [entries, sort, wanted]);
+  const searching = wanted.trim() !== "";
+  const rows = useMemo(
+    () =>
+      // A name can be there twice, and two services can use the same id.
+      sortEntries(entries ?? [], sort).map((entry) => ({
+        key: `${entry.drives[0]}:${entry.isDir}:${entry.id ?? entry.name}`,
+        entry,
+      })),
+    [entries, sort],
+  );
   const paging = usePaging(`${account.id}:${path}`, rows);
   // Only folders on screen are counted, as each count is a Drive request.
   const onScreen = useMemo(() => paging.visible.map((row) => row.entry), [paging.visible]);
@@ -140,7 +144,7 @@ export function Browser(props: Props) {
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
       const typing = event.target instanceof HTMLInputElement && event.target.type !== "checkbox";
-      if (typing || document.querySelector("dialog[open]")) return;
+      if (typing || searching || document.querySelector("dialog[open]")) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
         event.preventDefault();
         selection.all();
@@ -151,6 +155,26 @@ export function Browser(props: Props) {
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);
   });
+
+  function pick(itemPath: string) {
+    const index = rows.findIndex((row) => joinPath(path, row.entry.name) === itemPath);
+    if (index < 0) return;
+    selection.only(rows[index]!.key);
+    paging.goTo(Math.floor(index / paging.size));
+  }
+
+  useEffect(() => {
+    if (!entries || found?.accountId !== account.id) return;
+    pick(found.path);
+    found = null;
+  }, [entries, account.id]);
+
+  function showFound(entry: Entry) {
+    setWanted("");
+    if (folderOf(entry) === path) return pick(entry.path);
+    found = { accountId: account.id, path: entry.path };
+    onNavigate(folderOf(entry));
+  }
 
   const openFolder = (entry: Entry) => entry.isDir && onNavigate(joinPath(path, entry.name));
 
@@ -365,42 +389,45 @@ export function Browser(props: Props) {
             <button onClick={onChanged} disabled={loading}>Try again</button>
           </div>
         )}
-        {entries && entries.length > 0 && (
-          <div className="list-tools">
-            <label className="filter">
-              <Icon name="search" />
-              <input
-                type="search"
-                value={wanted}
-                onChange={(event) => {
-                  setWanted(event.target.value);
-                  selection.clear();
-                  paging.goTo(0);
-                }}
-                placeholder="Find in this folder"
-                aria-label="Find in this folder"
-                spellCheck={false}
-              />
-            </label>
-            <span className="muted" role="status">
-              {chosen.length > 0 && `${chosen.length} of ${rows.length} selected`}
-            </span>
-            {chosen.length > 0 && <button onClick={selection.clear}>Clear</button>}
-            <button onClick={selection.all} disabled={chosen.length === rows.length}>
-              <Icon name="selectAll" />
-              Select all
-            </button>
-          </div>
+        <div className="list-tools">
+          <label className="filter">
+            <Icon name="search" />
+            <input
+              type="search"
+              value={wanted}
+              onChange={(event) => {
+                setWanted(event.target.value);
+                selection.clear();
+              }}
+              placeholder="Search this drive"
+              aria-label="Search this drive"
+              spellCheck={false}
+            />
+          </label>
+          {!searching && rows.length > 0 && (
+            <>
+              <span className="muted" role="status">
+                {chosen.length > 0 && `${chosen.length} of ${rows.length} selected`}
+              </span>
+              {chosen.length > 0 && <button onClick={selection.clear}>Clear</button>}
+              <button onClick={selection.all} disabled={chosen.length === rows.length}>
+                <Icon name="selectAll" />
+                Select all
+              </button>
+            </>
+          )}
+        </div>
+        {searching && (
+          <SearchResults account={account} accounts={accounts} wanted={wanted} revision={revision} onShow={showFound} />
         )}
-        {!entries && !error && <Placeholder />}
-        {entries && entries.length > 0 && rows.length === 0 && <p className="muted no-match">No match here.</p>}
-        {entries?.length === 0 && (
+        {!searching && !entries && !error && <Placeholder />}
+        {!searching && entries?.length === 0 && (
           <div className="empty">
             <FolderIcon slot={account.colorSlot} size={72} />
             <strong>This folder is empty</strong>
           </div>
         )}
-        {rows.length > 0 && (
+        {!searching && rows.length > 0 && (
           <div ref={list} className="file-list">
             <FileTable
               rows={paging.visible}

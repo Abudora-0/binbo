@@ -1,4 +1,4 @@
-import type { Mode, Outcome, Pair, Schedule, SyncJob, SyncProgress } from "../../api/rclone";
+import type { Mode, Outcome, Pair, Schedule, SyncJob, CheckProgress, SyncProgress } from "../../api/rclone";
 import { formatChanged, formatSize, plural } from "../../format";
 
 export const MODE_LABELS: Record<Mode, string> = {
@@ -24,7 +24,7 @@ export const trashName = (mode: Mode) => TRASH_NAMES[mode];
 
 export const OUTCOMES: Record<Outcome, { label: string; tone: "good" | "warn" | "bad" | "plain" }> = {
   running: { label: "Syncing", tone: "plain" },
-  ok: { label: "In step", tone: "good" },
+  ok: { label: "Synced", tone: "good" },
   failed: { label: "Failed", tone: "bad" },
   cancelled: { label: "Cancelled", tone: "plain" },
   interrupted: { label: "Interrupted", tone: "warn" },
@@ -41,8 +41,17 @@ export function lastRunText(pair: Pair): string {
 /** "Today" in the middle of a line. */
 export const lower = (when: string) => when.replace(/^(Now|Today|Yesterday)$/, (day) => day.toLowerCase());
 
+/** The expected count is a guess, so a check stops short of 100 until it is over. */
+export function percentChecked({ looked, expected }: CheckProgress): number | null {
+  if (!expected) return null;
+  return Math.min(99, Math.round((looked / expected) * 100));
+}
+
+export const lookedText = (looked: number) => `${plural(looked, "item")} looked at`;
+
 /** How far a run has got, when that is known. */
 export function percentDone(progress: SyncProgress): number | null {
+  if (progress.phase === "checking") return percentChecked(progress);
   if (!progress.totalBytes) return null;
   return Math.min(100, Math.round((progress.bytes / progress.totalBytes) * 100));
 }
@@ -52,7 +61,9 @@ export function progressText(progress: SyncProgress, mode: Mode): string {
     const done = percentDone(progress);
     return done === null ? "Waiting until you resume" : `Stopped at ${done}% until you resume`;
   }
-  if (progress.phase === "checking") return "Checking both folders again";
+  if (progress.phase === "checking") {
+    return progress.looked ? `Checking both folders again · ${lookedText(progress.looked)}` : "Checking both folders again";
+  }
   if (progress.phase === "removing") return `Moving removed files to the ${trashName(mode)}`;
   if (progress.totalFiles === 0) return "Finishing up";
   const done = Math.min(progress.files, progress.totalFiles);

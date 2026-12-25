@@ -16,14 +16,15 @@ export interface GoogleClient {
 }
 
 /** The service a drive is on. "combined" is several others shown as one. */
-export type Provider = "gdrive" | "mega" | "koofr" | "filen" | "pcloud" | "box" | "combined";
+export type Provider = "gdrive" | "mega" | "koofr" | "backblaze" | "filen" | "pcloud" | "box" | "combined";
 
 export interface Account {
   id: number;
   displayName: string;
   rcloneRemoteName: string;
   provider: Provider;
-  colorSlot: 0 | 1 | 2 | 3;
+  /** 0 to 3 take turns; MEGA, Koofr and Backblaze have 4, 5 and 6 to themselves. */
+  colorSlot: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   createdAt: string;
   /** The address signed in with, once the service has said. */
   email: string | null;
@@ -102,6 +103,8 @@ export interface Login {
   password: string;
   /** Only for accounts with two-step sign-in. */
   code: string;
+  /** Only for Backblaze, whose email and password are a key ID and application key. */
+  bucket: string;
 }
 
 export const connectAccount = (displayName: string, provider: Provider, login: Login | null) =>
@@ -136,6 +139,9 @@ export const accountStorage = (accountId: number) =>
 
 export const listFolder = (accountId: number, path = "") =>
   invoke<Listing>("list_folder", { accountId, path });
+
+/** Every file and folder in a drive, for searching it. */
+export const listEverything = (accountId: number) => invoke<Listing>("list_everything", { accountId });
 
 export const createFolder = (accountId: number, parent: string, name: string) =>
   invoke<void>("create_folder", { accountId, parent, name });
@@ -221,6 +227,9 @@ export interface SyncProgress {
   totalBytes: number;
   files: number;
   totalFiles: number;
+  /** While checking: files and folders looked at, out of about how many. */
+  looked: number;
+  expected: number;
 }
 
 export interface Pair extends PairSettings {
@@ -304,6 +313,16 @@ export const pairHistory = (pairId: number) => invoke<SyncJob[]>("pair_history",
 export const onSyncChanged = (handle: () => void): Promise<UnlistenFn> =>
   listen("sync://changed", handle);
 
+export interface CheckProgress {
+  looked: number;
+  /** About how many there are to look at, or 0 when that is not known. */
+  expected: number;
+}
+
+/** How far the check for a preview has got. */
+export const onCheckProgress = (handle: (progress: CheckProgress) => void): Promise<UnlistenFn> =>
+  listen<CheckProgress>("sync://checking", (event) => handle(event.payload));
+
 export type ThemeChoice = "system" | "light" | "dark";
 
 export interface Preferences {
@@ -320,6 +339,12 @@ export interface Preferences {
   welcomed: boolean;
   /** Install updates without asking. */
   autoUpdate: boolean;
+  /** Sync now starts by itself when nothing is removed. */
+  syncWithoutAsking: boolean;
+  /** Windows opens Binbo once a day to sync, after which it closes again. */
+  dailyRun: boolean;
+  /** Minutes after midnight. */
+  dailyRunAt: number;
 }
 
 export const getPreferences = () => invoke<Preferences>("preferences");
@@ -385,7 +410,7 @@ export const openMountHelperPage = () => invoke<void>("open_mount_helper_page");
 export const onMountsChanged = (handle: () => void): Promise<UnlistenFn> =>
   listen("mounts://changed", handle);
 
-export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audience" | "clients" | "koofrPassword";
+export type SetupPage = "project" | "driveApi" | "consent" | "scopes" | "audience" | "clients" | "koofrPassword" | "backblazeKeys";
 
 /** Opens a page needed to connect a drive in the browser. */
 export const openSetupPage = (page: SetupPage) => invoke<void>("open_setup_page", { page });

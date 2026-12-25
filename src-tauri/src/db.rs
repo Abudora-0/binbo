@@ -94,14 +94,15 @@ impl Account {
             .filter_map(|id| id.parse().ok())
             .collect();
         members.sort_unstable();
+        let provider = Provider::from_key(&provider).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(error))
+        })?;
         Ok(Self {
             id: row.get(0)?,
             display_name: row.get(1)?,
             rclone_remote_name: row.get(2)?,
-            provider: Provider::from_key(&provider).map_err(|error| {
-                rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(error))
-            })?,
-            color_slot: row.get(4)?,
+            provider,
+            color_slot: own_color(provider).unwrap_or(row.get(4)?),
             created_at: row.get(5)?,
             email: row.get(6)?,
             members,
@@ -255,7 +256,8 @@ fn insert_account(
         &format!(
             "INSERT INTO accounts (display_name, rclone_remote_name, provider, color_slot)
              VALUES (?1, ?2, ?3, coalesce(
-                 (SELECT (color_slot + 1) % ?4 FROM accounts ORDER BY id DESC LIMIT 1), 0))
+                 (SELECT (color_slot + 1) % ?4 FROM accounts
+                     WHERE provider NOT IN ('mega', 'koofr', 'backblaze') ORDER BY id DESC LIMIT 1), 0))
              RETURNING {ACCOUNT_COLUMNS}"
         ),
         params![name, remote, provider.key(), COLOR_SLOTS],
@@ -271,6 +273,16 @@ fn insert_members(connection: &Connection, id: i64, members: &[i64]) -> rusqlite
         )?;
     }
     Ok(())
+}
+
+/// Services with a colour of their own, after the ones the others take turns with.
+fn own_color(provider: Provider) -> Option<i64> {
+    match provider {
+        Provider::Mega => Some(COLOR_SLOTS),
+        Provider::Koofr => Some(COLOR_SLOTS + 1),
+        Provider::Backblaze => Some(COLOR_SLOTS + 2),
+        _ => None,
+    }
 }
 
 fn migrate(connection: &mut Connection) -> Result<()> {

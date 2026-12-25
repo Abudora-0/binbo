@@ -8,7 +8,7 @@ interface Service {
   /** Storage on the free plan. */
   freePlan: string;
   /** What is typed in Binbo, for services without a sign-in page for apps. */
-  typed?: "password" | "app password";
+  typed?: "password" | "app password" | "application key";
   /** Worth knowing before choosing it. */
   limit?: string;
   /** How long its trash keeps files, where that is the same for everyone. */
@@ -19,13 +19,18 @@ export const SERVICES: Record<ServiceName, Service> = {
   gdrive: { name: "Google Drive", freePlan: "15 GB", trashDays: 30 },
   mega: { name: "MEGA", freePlan: "20 GB", typed: "password", limit: "One-way sync only" },
   koofr: { name: "Koofr", freePlan: "10 GB", typed: "app password" },
-  filen: { name: "Filen", freePlan: "10 GB", typed: "password" },
+  backblaze: { name: "Backblaze B2", freePlan: "10 GB", typed: "application key", limit: "Cannot be combined" },
+  filen: { name: "Filen", freePlan: "10 GB" },
   pcloud: { name: "pCloud", freePlan: "10 GB" },
   box: { name: "Box", freePlan: "10 GB" },
 };
 
-/** The services a drive can be added from. pCloud and Box were offered in 1.4.0 only. */
-export const SERVICE_NAMES: ServiceName[] = ["gdrive", "mega", "koofr", "filen"];
+/** The services a drive can be added from. pCloud and Box were offered in 1.4.0 only, Filen in 1.5.0. */
+export const SERVICE_NAMES: ServiceName[] = ["gdrive", "mega", "koofr", "backblaze"];
+
+/** The color a service is shown in before a drive of it exists. */
+export const serviceSlot = (service: ServiceName): Account["colorSlot"] =>
+  service === "mega" ? 4 : service === "koofr" ? 5 : service === "backblaze" ? 6 : 0;
 
 export const canSignIn = ({ provider }: Account) =>
   provider !== "combined" && SERVICE_NAMES.includes(provider);

@@ -1,4 +1,4 @@
-//! Folder pairs: keeping a local folder and a Drive folder in step with rclone.
+//! Folder pairs: keeping a local folder and a Drive folder synced with rclone.
 //!
 //! Every run starts from an rclone dry run, and what actually runs is checked
 //! against the plan the user saw.
@@ -14,10 +14,17 @@ use serde::{Deserialize, Serialize};
 
 pub use service::{Event, PairView, PlanView, Service};
 
-/// Folders that can be rebuilt, so no mode transfers them. rclone also leaves what
+/// Folders that can be rebuilt, and the file Backblaze uses to hold an empty folder
+/// open. No mode transfers them. rclone also leaves what
 /// is excluded where it is, so copies already on either side are never removed.
 /// Changing this list means renaming the two-way history, see `twoway::history`.
-const EXCLUDED: &[&str] = &["node_modules/**", ".venv/**", "venv/**", "__pycache__/**"];
+const EXCLUDED: &[&str] = &[
+    "node_modules/**",
+    ".venv/**",
+    "venv/**",
+    "__pycache__/**",
+    ".bzEmpty",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

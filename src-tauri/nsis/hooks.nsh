@@ -5,3 +5,10 @@
 !define MUI_FINISHPAGE_TITLE "Binbo is ready"
 !define MUI_FINISHPAGE_TEXT "Binbo is installed. Open it and add your first drive."
 !define MUI_FINISHPAGE_RUN_TEXT "Open Binbo"
+
+; The daily run is a Windows task, which would outlive the program. An update runs
+; the uninstaller too, and Binbo adds the task again when it next starts.
+!macro NSIS_HOOK_POSTUNINSTALL
+  nsExec::Exec 'schtasks /Delete /TN "Binbo daily sync" /F'
+  Pop $0
+!macroend

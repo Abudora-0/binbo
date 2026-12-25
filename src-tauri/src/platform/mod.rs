@@ -12,6 +12,9 @@ mod windows;
 /// Given to the copy started at sign-in, which stays in the tray.
 pub const BACKGROUND_ARGUMENT: &str = "--background";
 
+/// Given to the copy Windows opens once a day to sync.
+pub const DAILY_ARGUMENT: &str = "--daily";
+
 /// A rectangle on screen in physical pixels, and how many of those make a logical one.
 pub struct Area {
     pub x: i32,
@@ -24,6 +27,9 @@ pub struct Area {
 pub trait Platform: Send + Sync {
     /// Adds or removes this program from what starts when the user signs in.
     fn set_autostart(&self, enabled: bool) -> Result<()>;
+
+    /// Has Binbo opened every day this many minutes after midnight, or no longer.
+    fn set_daily_run(&self, at: Option<u64>) -> Result<()>;
 
     /// File name of the bundled rclone binary next to our executable.
     fn rclone_file_name(&self) -> &'static str;

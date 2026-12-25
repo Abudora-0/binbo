@@ -19,7 +19,8 @@ interface Props {
 export const combinable = (accounts: Account[], drive: Account | null) =>
   accounts.filter((account) => {
     const other = combinedWith(account, accounts);
-    return !isCombined(account) && (!other || other.id === drive?.id);
+    // Backblaze reports no free space, so it would get every new file.
+    return account.provider !== "backblaze" && !isCombined(account) && (!other || other.id === drive?.id);
   });
 
 export function CombineDialog({ accounts, storage, drive, onDone, onClose }: Props) {

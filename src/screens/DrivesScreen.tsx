@@ -227,14 +227,16 @@ interface ReconnectProps {
 }
 
 function ReconnectDialog({ account, onSubmit, onClose }: ReconnectProps) {
-  const [login, setLogin] = useState<Login>({ ...NO_LOGIN, email: account.email ?? "" });
   const service = account.provider as ServiceName;
+  // A Backblaze drive is labelled with its bucket rather than an email.
+  const known = service === "backblaze" ? "bucket" : "email";
+  const [login, setLogin] = useState<Login>({ ...NO_LOGIN, [known]: account.email ?? "" });
   const typed = SERVICES[service].typed !== undefined;
   return (
     <Dialog
       title={`Reconnect ${account.displayName}?`}
       submitLabel="Sign in again"
-      canSubmit={!typed || isFilled(login)}
+      canSubmit={!typed || isFilled(service, login)}
       onSubmit={async () => onSubmit(typed ? login : null)}
       onClose={onClose}
     >

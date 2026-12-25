@@ -52,11 +52,12 @@ const TRIAL_FOLDER: &str = "trial";
 const TRIAL_TEXT: &str = "The quick brown fox";
 
 /// What Binbo sets for each service. rclone would ignore one it no longer knows.
-const OPTIONS: [(&str, &[&str]); 5] = [
+const OPTIONS: [(&str, &[&str]); 6] = [
     ("drive", &["client_id", "client_secret", "scope", "token"]),
     ("mega", &["user", "pass", "2fa", "session_id", "master_key"]),
     ("koofr", &["provider", "user", "password"]),
-    ("filen", &["email", "password", "api_key"]),
+    ("b2", &["account", "key", "hard_delete"]),
+    ("alias", &["remote"]),
     ("union", &["upstreams", "create_policy", "search_policy"]),
 ];
 
@@ -352,7 +353,7 @@ async fn try_sync(engine: &Engine, folder: &Path, mode: Mode) -> Result<()> {
         skip_gdocs: true,
         schedule: Schedule::Manual,
     };
-    let plan = plan::build(engine, &drive, &settings, 100, Some(&state)).await?;
+    let plan = plan::build(engine, &drive, &settings, 100, Some(&state), &|_| {}).await?;
     expect(
         plan.totals(Action::Add).files == expected && plan.changes.len() as u64 == expected,
         "planning a sync",
@@ -380,7 +381,7 @@ async fn try_sync(engine: &Engine, folder: &Path, mode: Mode) -> Result<()> {
             && arrived.is_ok_and(|bytes| bytes == TRIAL_TEXT.as_bytes()),
         "syncing",
     )?;
-    let after = plan::build(engine, &drive, &settings, 100, Some(&state)).await?;
+    let after = plan::build(engine, &drive, &settings, 100, Some(&state), &|_| {}).await?;
     expect(after.is_empty(), "finding a synced folder in order")
 }
 

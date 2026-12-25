@@ -10,6 +10,7 @@ use crate::{
 
 const UPLOAD_LIMITS: [u64; 4] = [0, 1, 5, 10];
 const REMOVAL_LIMITS: [u64; 3] = [10, 20, 30];
+const DAY: u64 = 24 * 60;
 const TRANSFERS: std::ops::RangeInclusive<u64> = 1..=16;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +39,12 @@ pub struct Preferences {
     pub welcomed: bool,
     /// Install updates without asking.
     pub auto_update: bool,
+    /// Sync now starts by itself when nothing is removed, without showing the changes.
+    pub sync_without_asking: bool,
+    /// Windows opens Binbo once a day to sync, after which it closes again.
+    pub daily_run: bool,
+    /// When that is, in minutes after midnight.
+    pub daily_run_at: u64,
 }
 
 impl Default for Preferences {
@@ -53,6 +60,9 @@ impl Default for Preferences {
             mass_delete_limit_pct: 20,
             welcomed: false,
             auto_update: false,
+            sync_without_asking: false,
+            daily_run: false,
+            daily_run_at: 9 * 60,
         }
     }
 }
@@ -77,6 +87,14 @@ impl Preferences {
             )?,
             welcomed: read(db, "welcomed", defaults.welcomed, parsed)?,
             auto_update: read(db, "auto_update", defaults.auto_update, parsed)?,
+            sync_without_asking: read(
+                db,
+                "sync_without_asking",
+                defaults.sync_without_asking,
+                parsed,
+            )?,
+            daily_run: read(db, "daily_run", defaults.daily_run, parsed)?,
+            daily_run_at: read(db, "daily_run_at", defaults.daily_run_at, parsed)?,
         };
         if !TRANSFERS.contains(&preferences.max_transfers) {
             preferences.max_transfers = defaults.max_transfers;
@@ -87,6 +105,9 @@ impl Preferences {
         if !REMOVAL_LIMITS.contains(&preferences.mass_delete_limit_pct) {
             preferences.mass_delete_limit_pct = defaults.mass_delete_limit_pct;
         }
+        if preferences.daily_run_at >= DAY {
+            preferences.daily_run_at = defaults.daily_run_at;
+        }
         Ok(preferences)
     }
 
@@ -94,6 +115,7 @@ impl Preferences {
         if !TRANSFERS.contains(&self.max_transfers)
             || !UPLOAD_LIMITS.contains(&self.upload_limit_mb)
             || !REMOVAL_LIMITS.contains(&self.mass_delete_limit_pct)
+            || self.daily_run_at >= DAY
         {
             return Err(Error::Invalid("That setting is out of range.".into()));
         }
@@ -116,6 +138,9 @@ impl Preferences {
             ),
             ("welcomed", self.welcomed.to_string()),
             ("auto_update", self.auto_update.to_string()),
+            ("sync_without_asking", self.sync_without_asking.to_string()),
+            ("daily_run", self.daily_run.to_string()),
+            ("daily_run_at", self.daily_run_at.to_string()),
         ] {
             db.set_setting(key, &value)?;
         }
@@ -166,6 +191,9 @@ mod tests {
             mass_delete_limit_pct: 30,
             welcomed: true,
             auto_update: true,
+            sync_without_asking: true,
+            daily_run: true,
+            daily_run_at: 7 * 60 + 30,
         };
         chosen.save(&db).unwrap();
         assert_eq!(Preferences::load(&db).unwrap(), chosen);

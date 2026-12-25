@@ -104,7 +104,7 @@ export function PairForm(props: Props) {
     <div className="pair-form">
       <div className="screen-title">
         <button className="link" onClick={onBack}>Sync pairs</button>
-        <span className="eyebrow">Keep a folder in step with a drive</span>
+        <span className="eyebrow">Keep a folder synced with a drive</span>
         <h1>{title}</h1>
       </div>
 
@@ -246,7 +246,7 @@ export function PairForm(props: Props) {
             <p className="sentence">
               {mode === "one_way_up" && <>{local} on this PC is sent up to {there}.</>}
               {mode === "one_way_down" && <>{there} is copied down to {local} on this PC.</>}
-              {twoWay && <>{local} on this PC and {there} are kept in step both ways.</>}
+              {twoWay && <>{local} on this PC and {there} are kept synced both ways.</>}
             </p>
             <dl className="facts">
               {CONSEQUENCES[mode].map(([what, then]) => (

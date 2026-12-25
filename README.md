@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.5.0-2f6fdb" alt="Version 1.5.0">
+  <img src="https://img.shields.io/badge/version-1.6.0-2f6fdb" alt="Version 1.6.0">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/Rust-backend-b7410e?logo=rust&logoColor=white" alt="Rust backend">
@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <code>google-drive</code> <code>mega</code> <code>koofr</code> <code>filen</code> <code>rclone</code> <code>tauri</code> <code>rust</code> <code>react</code>
+  <code>google-drive</code> <code>mega</code> <code>koofr</code> <code>backblaze-b2</code> <code>rclone</code> <code>tauri</code> <code>rust</code> <code>react</code>
   <code>windows</code> <code>file-sync</code> <code>backup</code> <code>multi-account</code> <code>desktop-app</code>
 </p>
 
@@ -42,24 +42,28 @@
 </p>
 
 Binbo is for people with a personal Drive, a university one, a work one, and no wish to keep
-signing in and out. It also takes MEGA, Koofr and Filen, and can show several drives as one. Each
+signing in and out. It also takes MEGA, Koofr and Backblaze B2, and can show several drives as one. Each
 drive gets its own folder tab with its address and free space. You can browse the files, preview
-them, and keep folders on your PC in step with folders in a drive.
+them, and keep folders on your PC synced with folders in a drive.
 [rclone](https://rclone.org/) does the file work underneath.
 
 ## What it does
 
-- Shows several Google Drive, MEGA, Koofr and Filen accounts side by side, with the storage used in
+- Shows several Google Drive, MEGA, Koofr and Backblaze B2 accounts side by side, with the storage used in
   each and the free space across all of them.
 - Combines any of them into one drive, with one list of files and one free space figure.
-- Sorts a folder by name, size or date, and finds files in it by name.
+- Sorts a folder by name, size or date.
+- Searches a whole drive by name and shows which folder each match is in.
 - Uploads, downloads, renames, moves and trashes files, and makes new folders. Google lets two
   files share a name; Binbo still acts on the one you picked.
 - Selects one file, a range or a whole folder's worth, then downloads, moves or trashes them together.
-- Lists the trash of a Google or Koofr drive and puts back what you pick. For MEGA and Filen it opens
-  their site, as Binbo cannot list the trash there.
+- Lists the trash of a Google or Koofr drive and puts back what you pick. For MEGA and Backblaze B2
+  it opens their site, as Binbo cannot list what was removed there.
 - Previews images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in the browser.
 - Syncs folder pairs up, down or both ways, by hand, every hour or every day.
+- Shows the changes when you press Sync now, or syncs right away if you prefer, with a progress
+  bar for both the check and the copying.
+- Can open itself once a day at a time you choose, sync, and close again.
 - Does a dry run before a new pair syncs, so you see each file that would be added, updated or
   removed.
 - Stops and asks you to type a confirmation when a sync would remove more than 20% of a pair. You
@@ -99,7 +103,7 @@ Binbo is the window, and [rclone](https://rclone.org/) moves the files.
 1. You sign in to each service. The sign-ins are kept in an encrypted rclone config on your PC, and the password for that config is in Windows Credential Manager.
 2. Binbo asks rclone for file lists and free space, and shows each drive in its own tab.
 3. When you pair a folder with a drive, Binbo first does a dry run and lists every file it would add, update or remove. Nothing changes until you approve it.
-4. After that, the pair syncs by hand, every hour or every day. If a sync would remove more than 20% of the pair, it stops and asks.
+4. After that, the pair syncs by hand, every hour or every day, or in a daily run that opens and closes Binbo. If a sync would remove more than 20% of the pair, it stops and asks.
 5. Removed files go to the trash of the drive or to the Recycle Bin.
 6. Once a day Binbo asks rclone.org for a newer rclone. It waits until a release is a week old, has rclone's own updater check the signature, and tries it on throwaway folders. If it passes, Binbo uses it from the next start, or sooner while hidden in the tray. If it keeps failing, Binbo goes back to the one it came with.
 
@@ -112,7 +116,7 @@ Binbo is the window, and [rclone](https://rclone.org/) moves the files.
 | Google Drive | In the browser, with your own Google app | |
 | MEGA | Email and password, typed in Binbo | One-way sync only. It keeps no edit times, so a changed file is noticed only when its size changes too. Open a new account once in a browser first. |
 | Koofr | Email and an app password, typed in Binbo | You make the app password on Koofr's website. Your normal one does not work in other apps. |
-| Filen | Email and password, typed in Binbo | Filen can delete the files of a free account that nobody signs in to for three months. |
+| Backblaze B2 | An application key and a bucket name, typed in Binbo | Removed files are hidden in the bucket and still count as storage. No free space figure, and it cannot be part of a combined drive. |
 
 ### Several drives as one
 
@@ -275,4 +279,4 @@ Binbo is released under the [MIT License](LICENSE).
 
 Binbo is built on [rclone](https://rclone.org/) by Nick Craig-Wood and contributors. Its license
 and the font licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Binbo is not
-affiliated with or endorsed by Google, MEGA, Koofr or Filen.
+affiliated with or endorsed by Google, MEGA, Koofr or Backblaze.

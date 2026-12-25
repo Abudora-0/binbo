@@ -44,6 +44,7 @@ export function TrashDialog({ entries, places, ...work }: Props) {
 }
 
 function trashNote(place: Account) {
+  if (place.provider === "backblaze") return "Hidden in the bucket, not deleted";
   const { trashDays } = SERVICES[place.provider as ServiceName];
   return `${serviceName(place)} trash${trashDays ? ` · kept ${trashDays} days` : ""}`;
 }

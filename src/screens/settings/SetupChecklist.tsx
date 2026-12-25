@@ -40,7 +40,7 @@ export function SetupChecklist({ client, engine, mounts, drives, onShowGoogle, o
         />
         <Item
           title="A drive"
-          note={count > 0 ? `${plural(count, "drive")} added` : "Google Drive, MEGA, Koofr or Filen"}
+          note={count > 0 ? `${plural(count, "drive")} added` : "Google Drive, MEGA, Koofr or Backblaze B2"}
           state={count > 0 ? "ready" : "todo"}
           action={count === 0 && <button onClick={onOpenDrives}>Add a drive</button>}
         />

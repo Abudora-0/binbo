@@ -11,18 +11,21 @@ pub enum Provider {
     Google,
     Mega,
     Koofr,
+    Backblaze,
+    /// Offered in 1.5.0 only, and pCloud and Box in 1.4.0 only. A drive added then
+    /// keeps working until its sign-in ends.
     Filen,
-    /// Offered in 1.4.0 only. A drive added then keeps working until its sign-in ends.
     Pcloud,
     Box,
     /// Several of the others, shown as one drive.
     Combined,
 }
 
-const ALL: [Provider; 7] = [
+const ALL: [Provider; 8] = [
     Provider::Google,
     Provider::Mega,
     Provider::Koofr,
+    Provider::Backblaze,
     Provider::Filen,
     Provider::Pcloud,
     Provider::Box,
@@ -39,6 +42,7 @@ impl Provider {
             Self::Google => "gdrive",
             Self::Mega => "mega",
             Self::Koofr => "koofr",
+            Self::Backblaze => "backblaze",
             Self::Filen => "filen",
             Self::Pcloud => "pcloud",
             Self::Box => "box",
@@ -58,6 +62,7 @@ impl Provider {
             Self::Google => "drive",
             Self::Mega => "mega",
             Self::Koofr => "koofr",
+            Self::Backblaze => "b2",
             Self::Filen => "filen",
             Self::Pcloud => "pcloud",
             Self::Box => "box",
@@ -70,6 +75,7 @@ impl Provider {
             Self::Google => "Google Drive",
             Self::Mega => "MEGA",
             Self::Koofr => "Koofr",
+            Self::Backblaze => "Backblaze B2",
             Self::Filen => "Filen",
             Self::Pcloud => "pCloud",
             Self::Box => "Box",
@@ -83,6 +89,7 @@ impl Provider {
             Self::Google => "gd",
             Self::Mega => "mg",
             Self::Koofr => "kf",
+            Self::Backblaze => "bz",
             Self::Filen => "fl",
             Self::Pcloud => "pc",
             Self::Box => "bx",

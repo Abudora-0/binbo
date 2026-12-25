@@ -49,6 +49,9 @@ pub struct Progress {
     pub total_bytes: u64,
     pub files: u64,
     pub total_files: u64,
+    /// While checking: files and folders looked at, out of about how many.
+    pub looked: u64,
+    pub expected: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -190,10 +193,19 @@ impl Run<'_> {
     ) -> std::result::Result<(), Stop> {
         let limit = self.approval.limit_percent();
         let state = Some(self.state);
+        let expected = match self.approval {
+            Approval::Reviewed(plan) => plan.listed,
+            Approval::Unreviewed { .. } => plan::estimate(&self.settings.local_path).await,
+        };
+        progress.send_modify(|progress| {
+            progress.looked = 0;
+            progress.expected = expected;
+        });
+        let looked = |count| progress.send_modify(|progress| progress.looked = count);
         let fresh = tokio::select! {
             biased;
             stop = halted(control) => return Err(stop),
-            fresh = plan::build(self.engine, self.drive, self.settings, limit, state) => fresh?,
+            fresh = plan::build(self.engine, self.drive, self.settings, limit, state, &looked) => fresh?,
         };
         if let Some(reason) = self.approval.objection(self.settings.mode, &fresh) {
             return Err(Stop::Review(reason));

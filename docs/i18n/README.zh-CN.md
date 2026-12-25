@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.5.0-2f6fdb" alt="">
+  <img src="https://img.shields.io/badge/version-1.6.0-2f6fdb" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="">
   <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="">
 </p>
@@ -29,7 +29,7 @@
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-Binbo 并排显示你的 Google Drive、MEGA、Koofr 和 Filen 账号，不必反复登录和退出。
+Binbo 并排显示你的 Google Drive、MEGA、Koofr 和 Backblaze B2 账号，不必反复登录和退出。
 
 ## 能做什么
 

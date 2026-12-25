@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import {
   cancelPlan,
+  onCheckProgress,
   planSync,
   removePair,
   savePair,
   startSync,
   type Account,
+  type CheckProgress,
   type Pair,
   type PairSettings,
   type Plan,
 } from "../../api/rclone";
 import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/Icon";
+import { ProgressBar } from "../../components/ProgressBar";
 import { topLevel } from "../../drives";
 import type { StorageMap } from "../../useStorage";
-import { remoteLabel } from "./labels";
+import { useSubscription } from "../../useSubscription";
+import { lookedText, percentChecked, remoteLabel } from "./labels";
 import { PairCard } from "./PairCard";
 import { PairForm } from "./PairForm";
 import { Review } from "./Review";
@@ -26,6 +30,7 @@ interface Props {
   loadError: string | null;
   ready: boolean;
   paused: boolean;
+  syncWithoutAsking: boolean;
   onResume: () => void;
   onPairsChanged: () => Promise<unknown>;
 }
@@ -41,8 +46,10 @@ type View =
   | { name: "checking"; draft: Draft }
   | { name: "review"; draft: Draft; plan: Plan };
 
-export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused, onResume, onPairsChanged }: Props) {
+export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused, syncWithoutAsking, onResume, onPairsChanged }: Props) {
   const [view, setView] = useState<View>({ name: "list" });
+  const [check, setCheck] = useState<CheckProgress>({ looked: 0, expected: 0 });
+  useSubscription(onCheckProgress, setCheck);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -97,6 +104,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
   /** `direct` skips the review when a reviewed pair has nothing to remove. */
   async function preview(draft: Draft, direct: boolean, fallback: View) {
     const mine = ++request.current;
+    setCheck({ looked: 0, expected: 0 });
     go({ name: "checking", draft });
     try {
       const plan = await planSync(draft.pairId, draft.settings);
@@ -160,7 +168,8 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
         <p className="muted" role="status">
           Dry run of {view.draft.settings.localPath}
         </p>
-        <span className="busy-bar" aria-hidden="true" />
+        <ProgressBar percent={percentChecked(check)} label="Check progress" />
+        {check.looked > 0 && <p className="muted">{lookedText(check.looked)}</p>}
         <p className="helper-line">
           <Icon name="check" />
           Nothing is being changed
@@ -221,7 +230,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
         <div className="empty">
           <Icon name="sync" size={40} />
           <strong>No folder pairs yet</strong>
-          <span className="muted">Keep a folder on this PC in step with a drive</span>
+          <span className="muted">Keep a folder on this PC synced with a drive</span>
         </div>
       )}
       <ul className="pairs">
@@ -236,8 +245,9 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
                 account={account}
                 ready={ready}
                 paused={paused}
-                onSync={() => void preview(draftOf(pair), true, { name: "list" })}
-                onPreview={() => void preview(draftOf(pair), false, { name: "list" })}
+                onSync={() => void preview(draftOf(pair), syncWithoutAsking, { name: "list" })}
+                // Sync now already shows the changes unless it was told not to ask.
+                onPreview={syncWithoutAsking ? () => void preview(draftOf(pair), false, { name: "list" }) : undefined}
                 onEdit={() => go({ name: "form", draft: draftOf(pair) })}
                 onRemove={() => setRemoving(pair)}
               />
@@ -257,7 +267,7 @@ export function SyncScreen({ accounts, storage, pairs, loadError, ready, paused,
           onClose={() => setRemoving(null)}
         >
           <p>
-            Binbo stops keeping <strong>{removing.localPath}</strong> in step with{" "}
+            Binbo stops syncing <strong>{removing.localPath}</strong> with{" "}
             <strong>{remoteLabel(removing.remotePath)}</strong>.
           </p>
           <p className="helper-line">

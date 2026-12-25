@@ -7,7 +7,6 @@ mod diagnostics;
 pub mod drive;
 pub mod engine_update;
 pub mod error;
-mod filen;
 pub mod google;
 mod identity;
 mod koofr;
@@ -47,7 +46,10 @@ pub fn run() {
     let app = tauri::Builder::default()
         // Must be registered first so a second launch exits before doing any work.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-            if !started_in_background(&arguments) {
+            if given(&arguments, platform::DAILY_ARGUMENT) {
+                // Binbo is already open, so it only syncs.
+                desktop::daily_run(app.clone(), false);
+            } else if !given(&arguments, platform::BACKGROUND_ARGUMENT) {
                 desktop::show_main(app);
             }
         }))
@@ -89,6 +91,7 @@ pub fn run() {
             commands::remove_account,
             commands::account_storage,
             commands::list_folder,
+            commands::list_everything,
             commands::preview_text,
             commands::create_folder,
             commands::rename_item,
@@ -185,17 +188,21 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     app.manage(Updates::default());
 
     let arguments: Vec<String> = std::env::args().collect();
-    desktop::start(app.handle(), hidden || started_in_background(&arguments))?;
-    // A development build is not a release to be replaced.
-    if !cfg!(debug_assertions) {
+    let daily = given(&arguments, platform::DAILY_ARGUMENT);
+    let background = hidden || given(&arguments, platform::BACKGROUND_ARGUMENT);
+    desktop::start(app.handle(), background, daily)?;
+    if daily {
+        desktop::daily_run(app.handle().clone(), true);
+    }
+    // A development build is not a release to be replaced. An update would also
+    // restart Binbo in the middle of a daily run.
+    if !cfg!(debug_assertions) && !daily {
         updates::run_schedule(app.handle().clone());
         engine_update::run_schedule(app.handle().clone());
     }
     Ok(())
 }
 
-fn started_in_background(arguments: &[String]) -> bool {
-    arguments
-        .iter()
-        .any(|argument| argument == platform::BACKGROUND_ARGUMENT)
+fn given(arguments: &[String], wanted: &str) -> bool {
+    arguments.iter().any(|argument| argument == wanted)
 }

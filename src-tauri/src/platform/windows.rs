@@ -1,7 +1,8 @@
 use std::{
-    env, io, mem,
-    os::windows::ffi::OsStrExt,
+    env, fs, io, mem,
+    os::windows::{ffi::OsStrExt, process::CommandExt},
     path::{Component, Path, PathBuf, Prefix},
+    process::{self, Output},
     ptr,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -48,13 +49,15 @@ use windows_sys::{
     },
 };
 
-use super::{Area, Platform, BACKGROUND_ARGUMENT};
+use super::{Area, Platform, BACKGROUND_ARGUMENT, DAILY_ARGUMENT};
 use crate::{
     error::{Error, Result},
     sign_in::{self, Popup},
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Also named in the installer hooks, which remove it on uninstall.
+const DAILY_TASK: &str = "Binbo daily sync";
 const CREDENTIAL_SERVICE: &str = "app.binbo.desktop";
 const DRIVE_FIXED: u32 = 3;
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -97,6 +100,29 @@ impl Platform for Windows {
             return Err(io::Error::from_raw_os_error(status as i32).into());
         }
         Ok(())
+    }
+
+    fn set_daily_run(&self, at: Option<u64>) -> Result<()> {
+        let Some(at) = at else {
+            if !schtasks(&["/Query", "/TN", DAILY_TASK])?.status.success() {
+                return Ok(());
+            }
+            return expect_done(schtasks(&["/Delete", "/TN", DAILY_TASK, "/F"])?);
+        };
+        // A definition file, as the command line cannot ask for a missed run to be
+        // caught up. Task Scheduler reads it as UTF-16.
+        let definition = daily_task(&env::current_exe()?, at);
+        let bytes: Vec<u8> = [0xFEFF_u16]
+            .into_iter()
+            .chain(definition.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let file = env::temp_dir().join("binbo-daily-task.xml");
+        fs::write(&file, bytes)?;
+        let path = file.display().to_string();
+        let created = schtasks(&["/Create", "/TN", DAILY_TASK, "/XML", &path, "/F"]);
+        let _ = fs::remove_file(&file);
+        expect_done(created?)
     }
 
     fn rclone_file_name(&self) -> &'static str {
@@ -486,6 +512,60 @@ fn drive_letter(path: &Path) -> Option<char> {
         Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(char::from(letter)),
         _ => None,
     }
+}
+
+fn schtasks(arguments: &[&str]) -> Result<Output> {
+    Ok(process::Command::new("schtasks")
+        .args(arguments)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?)
+}
+
+fn expect_done(output: Output) -> Result<()> {
+    if output.status.success() {
+        return Ok(());
+    }
+    log::warn!("schtasks: {}", String::from_utf8_lossy(&output.stderr));
+    Err(Error::Invalid(
+        "Windows did not accept the daily run. It can be tried again from Settings.".into(),
+    ))
+}
+
+/// Runs while the user is signed in, also on battery, and late if the time was missed.
+fn daily_task(program: &Path, at: u64) -> String {
+    let program = program
+        .display()
+        .to_string()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let (hour, minute) = (at / 60, at % 60);
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Opens Binbo to sync your folders, then closes it.</Description></RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-01-01T{hour:02}:{minute:02}:00</StartBoundary>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec><Command>{program}</Command><Arguments>{DAILY_ARGUMENT}</Arguments></Exec>
+  </Actions>
+</Task>
+"#
+    )
 }
 
 /// The program quoted for the Run key, as a null-terminated wide string.

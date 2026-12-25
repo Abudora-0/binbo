@@ -1,4 +1,4 @@
-//! Two-way pairs, kept in step by `rclone bisync`. Path1 is this PC, Path2 the drive.
+//! Two-way pairs, kept synced by `rclone bisync`. Path1 is this PC, Path2 the drive.
 //!
 //! bisync deletes files for good, so Binbo moves the ones to be removed here to the
 //! Recycle Bin itself first, and has bisync set aside anything else it replaces or
@@ -104,12 +104,13 @@ pub(super) async fn plan(
     local: &str,
     remote: &str,
     state: Option<&Path>,
+    looked: plan::Looked<'_>,
 ) -> Result<Plan> {
     match state.filter(|state| has_history(state)) {
-        Some(state) => later_plan(engine, local, remote, state).await,
+        Some(state) => later_plan(engine, local, remote, state, looked).await,
         None => {
             let exclude = ["--exclude", PARTIAL_FILES];
-            let mirror = plan::dry_run(engine, local, remote, &exclude).await?;
+            let mirror = plan::dry_run(engine, local, remote, &exclude, looked).await?;
             Ok(first_plan(mirror))
         }
     }
@@ -155,7 +156,13 @@ fn bisync(engine: &Engine, local: &str, remote: &str, state: &Path) -> Result<Co
     Ok(command)
 }
 
-async fn later_plan(engine: &Engine, local: &str, remote: &str, state: &Path) -> Result<Plan> {
+async fn later_plan(
+    engine: &Engine,
+    local: &str,
+    remote: &str,
+    state: &Path,
+    looked: plan::Looked<'_>,
+) -> Result<Plan> {
     unlock(state)?;
     let before = Listings::read(&history(state))?;
     let mut command = bisync(engine, local, remote, state)?;
@@ -167,7 +174,9 @@ async fn later_plan(engine: &Engine, local: &str, remote: &str, state: &Path) ->
             "--log-level",
             "INFO",
             "--stats",
-            "0",
+            "300ms",
+            "--stats-log-level",
+            "NOTICE",
         ]);
     let mut child = command.spawn()?;
     platform::current().bind_to_lifetime(&child)?;
@@ -178,7 +187,13 @@ async fn later_plan(engine: &Engine, local: &str, remote: &str, state: &Path) ->
     let mut lines = BufReader::new(stderr).lines();
     let mut report = DryRun::default();
     while let Some(line) = lines.next_line().await? {
-        report.read(&line);
+        match plan::listed(&line) {
+            Some(count) => {
+                report.listed = count;
+                looked(count);
+            }
+            None => report.read(&line),
+        }
     }
     if !child.wait().await?.success() {
         let reason = report.error.unwrap_or_else(|| "the dry run failed".into());
@@ -236,6 +251,7 @@ enum Delta {
 /// What a bisync dry run says in its log.
 #[derive(Default)]
 struct DryRun {
+    listed: u64,
     pc: HashMap<String, Delta>,
     drive: HashMap<String, Delta>,
     conflicts: HashSet<String>,
@@ -426,6 +442,7 @@ impl DryRun {
 
         Ok(Plan {
             changes,
+            listed: self.listed,
             destination_files: before.file_count.into_iter().max().unwrap_or_default(),
             extra_folders: self.removed_folders,
             shared_names: self.shared_names,

@@ -1,7 +1,7 @@
 # Binbo: Build Spec (v1)
 
 ## 1. What Binbo is
-A lightweight, fast, reliable Windows desktop app that manages several cloud drives in one place (Google Drive, MEGA, Koofr and Filen): browse them, see storage, show several as one, and keep local folders in step with folders in them. It is a GUI on top of rclone. It is NOT a new sync engine.
+A lightweight, fast, reliable Windows desktop app that manages several cloud drives in one place (Google Drive, MEGA, Koofr and Backblaze B2): browse them, see storage, show several as one, and keep local folders synced with folders in them. It is a GUI on top of rclone. It is NOT a new sync engine.
 
 Personal-use project first. Non-goals for v1: collaboration features, Google Docs/Sheets editing or export, cross-account search, mobile, web version.
 
@@ -23,7 +23,9 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - If rclone crashes, restart it and surface an error.
 - For Google, the user supplies their OWN Google OAuth client ID and secret (Settings), never rclone's shared default.
 - Sign-in runs as a one-off `rclone authorize`, with the client in its environment, and the token it prints is saved through the rc API. Google refuses embedded webviews, so the link opens in the user's own browser: as a small window over Binbo when the default browser can open one (Chrome, Edge, Brave, Vivaldi), otherwise as a normal tab. Closing that window cancels the sign-in. The page shown at the end is Binbo's own (`sign_in_page.html`).
-- Accounts have a `provider`: "gdrive", "mega", "koofr", "filen", or "combined". Only Google has a sign-in page. For the others the details are typed in Binbo and kept in the encrypted rclone config: email, password and an optional two-step code for MEGA and Filen, email and an app password for Koofr. rclone wants an API key for Filen, which `filen.rs` gets by signing in the way Filen's own apps do. "pcloud" and "box" were offered in 1.4.0 only: a drive added then keeps working, but cannot be added or signed in again.
+- Accounts have a `provider`: "gdrive", "mega", "koofr", "backblaze", or "combined". Only Google has a sign-in page. For the others the details are typed in Binbo and kept in the encrypted rclone config: email, password and an optional two-step code for MEGA, email and an app password for Koofr, an application key and bucket name for Backblaze B2. "filen" was offered in 1.5.0 and "pcloud" and "box" in 1.4.0: a drive added then keeps working, but cannot be added or signed in again.
+- A Backblaze drive is two rclone remotes: a `b2` remote with the key and an `alias` into the bucket. Removing a folder uses `operations/delete`, never `purge`, which would delete every version for good. Empty folders are held by a `.bzEmpty` file that listings hide and syncs skip. It reports no free space and cannot join a combined drive.
+- The search box lists the whole drive (`list_everything`) and filters it in the window.
 - One rclone engine serves every drive, limited to 40 requests a second without bursts, which is what Koofr asks for.
 - Uploads look at the destination folder and the free space at most every 5 seconds, not before each file (`Uploads` in `combined.rs`).
 - A combined drive is a list of member accounts. Browsing and changes ask each member and merge the answers (`combined.rs`), because rclone's `union` does not say which drive holds a file and is silent about one that does not answer. Syncing uses `union`, through a connection string, after checking that every member answers. A mounted combined drive uses it without that check, so a member that goes quiet just disappears from the letter; the mount dialog says so.
@@ -33,7 +35,7 @@ Personal-use project first. Non-goals for v1: collaboration features, Google Doc
 - CombinedMember: member_id, combined_id. A drive is in one combined drive at most.
 - FolderPair: id, account_id, local_path, remote_path, mode ("one_way_up" | "one_way_down" | "two_way"), skip_gdocs (bool, default true), schedule ("manual" | "hourly" | "daily", default manual), enabled, last_run_at, last_status
 - SyncJob: id, pair_id, started_at, finished_at, status, files_added, files_updated, files_trashed, bytes, error_summary
-- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct, welcomed, auto_update, start_hidden, tried_update)
+- Settings: key/value (client id, client secret reference, theme, startup, tray, close_to_tray, notify_on_review, max_transfers, speed_limit, mass_delete_limit_pct, welcomed, auto_update, sync_without_asking, daily_run, daily_run_at, start_hidden, tried_update)
 
 ## 6. Safety rules (hard requirements)
 1. One-way is the default. Two-way is opt-in per pair, tagged "Advanced", with a warning, and uses `--resilient`. Check that the bundled rclone version supports the conflict options (copy both and rename one as a conflict copy); if not, say so in the UI.
@@ -175,7 +177,7 @@ All screens: a dark navigation bar that stays at the top, with the mark + "binbo
 - With several picked, the right column shows how many, their size and drives, and offers Download, Move to… and Move to trash. Changes carry on past an item that fails and can be stopped; the dialog then stays open on what is left. Downloads go into a chosen folder through the transfer queue, each under a name nothing there has.
 - A folder of a combined drive that holds a file with the same path on two drives is not downloaded whole, as the copy has room for one of them. Going down, a sync takes one and the review says how many there are.
 - Moving between accounts is v1.x.
-- **Trash:** a button in the toolbar opens the drive's trash in place of its files, with the same list, filter and selection, and one action, Restore. Nothing there deletes for good. Google Drive and Koofr are asked directly (`trash.rs`). MEGA and Filen get a line with a button to their site. A combined drive shows the trash of all its parts. Only what was trashed itself is listed, not what went along inside a folder. Google does not say when a file was trashed, so its date is the last change; Koofr gives the date of deletion.
+- **Trash:** a button in the toolbar opens the drive's trash in place of its files, with the same list, filter and selection, and one action, Restore. Nothing there deletes for good. Google Drive and Koofr are asked directly (`trash.rs`). MEGA and Backblaze get a line with a button to their site. A combined drive shows the trash of all its parts. Only what was trashed itself is listed, not what went along inside a folder. Google does not say when a file was trashed, so its date is the last change; Koofr gives the date of deletion.
 
 ### 9.2 New folder pair
 Four numbered cards (numbers in accent color, Young Serif):
@@ -203,6 +205,7 @@ Left nav (small colored squares are section markers, not folders, and stay as sq
 - **Google connection:** Client ID, Client secret (password field), and a "Connected" pill. A collapsible step-by-step guide to creating the client, open until one is saved, with buttons for the Google Cloud pages. The same card shows on the Drives screen while Google is the chosen service, until a client is saved.
 - **Safety:** mass-delete limit chips (10% / 20% / 30%, default 20%); "Dry run before the first sync" and "Removed files go to the trash, never for good" shown as "Always on".
 - **Speed and limits:** files at the same time (stepper 1-16, default 8); upload speed limit chips (No limit, 1, 5, 10 MB/s).
+- **Syncing:** what Sync now does (show the changes first, the default, or start right away when nothing is removed), and an optional daily run at a chosen time. The daily run is a Windows task that opens Binbo hidden with `--daily`, runs every reviewed pair as a scheduled check would, and quits. It stays open only if a pair needs the user. A Binbo already running just syncs.
 - **Startup and tray:** switches for Start with Windows, Keep running in the tray, Closing the window hides it to the tray, and Tell me when a sync needs review (off by default).
 - **Mounting drives:** WinFsp status box. Installed = green box with a note. Missing = yellow box, a note that everything else works without it, and a button that opens the WinFsp download page. Detect WinFsp at startup.
 - **Appearance:** Theme chips: System / Light / Dark.
@@ -212,10 +215,10 @@ Left nav (small colored squares are section markers, not folders, and stay as sq
 A popup above the taskbar tray icon:
 - Header with the mark, "binbo", a status line ("Syncing 1 pair · last checked 2 minutes ago" or "Paused"), and a 5px top edge (blue when syncing, grey when paused).
 - **Drives:** a 2-column grid of equal cells. Each cell has the drive's folder icon on the left, with the name and "X GB free" stacked beside it. More drives continue the grid onto new rows.
-- **Folder pairs:** each row has the local path, a status (In step, Syncing 63%, Review, Paused) and "<drive> · direction". A syncing pair shows a 5px progress bar.
+- **Folder pairs:** each row has the local path, a status (Synced, Syncing 63%, Review, Paused) and "<drive> · direction". A syncing pair shows a 5px progress bar.
 - **Sync all** (primary) and **Pause all / Resume**. Pausing changes the status line and the tray icon.
 - Menu items: Open Binbo, Settings, Quit Binbo ("Stops all syncing").
-- **Tray icon states**, which differ by badge shape as well as color: in step (no badge), syncing (blue badge, up arrow), needs your review (yellow badge, exclamation mark), problem (red badge, cross), paused (grey badge, two bars).
+- **Tray icon states**, which differ by badge shape as well as color: synced (no badge), syncing (blue badge, up arrow), needs your review (yellow badge, exclamation mark), problem (red badge, cross), paused (grey badge, two bars).
 
 ### 9.6 First-run guide
 A dialog over the main window the first time Binbo opens, until it is closed once (the `welcomed` setting). Three steps, each ticked off from the real state: add a drive, pair a folder, review the first sync. Only the next step has a button, which goes to the screen where it is done. It can be opened again from About and help.

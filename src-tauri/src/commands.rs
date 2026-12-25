@@ -371,6 +371,12 @@ pub async fn list_folder(app: State<'_, App>, account_id: i64, path: String) -> 
 }
 
 #[tauri::command]
+pub async fn list_everything(app: State<'_, App>, account_id: i64) -> Result<Listing> {
+    let (client, members) = app.members(account_id)?;
+    combined::everything(&client, &members).await
+}
+
+#[tauri::command]
 pub async fn preview_text(
     app: State<'_, App>,
     account_id: i64,
@@ -652,6 +658,7 @@ const SETUP_PAGES: &[(&str, &str)] = &[
         "koofrPassword",
         "https://app.koofr.net/app/admin/preferences/password",
     ),
+    ("backblazeKeys", "https://secure.backblaze.com/app_keys.htm"),
 ];
 
 /// Takes a page's name, so the webview can never choose the address.
@@ -672,7 +679,10 @@ const SERVICE_PAGES: &[(Provider, &str)] = &[
     (Provider::Google, "https://drive.google.com"),
     (Provider::Mega, "https://mega.nz"),
     (Provider::Koofr, "https://koofr.eu"),
-    (Provider::Filen, "https://filen.io"),
+    (
+        Provider::Backblaze,
+        "https://www.backblaze.com/cloud-storage",
+    ),
 ];
 
 #[tauri::command]
@@ -690,6 +700,10 @@ const TRASH_PAGES: &[(Provider, &str)] = &[
     (Provider::Google, "https://drive.google.com/drive/trash"),
     (Provider::Mega, "https://mega.nz/fm/rubbish"),
     (Provider::Koofr, "https://app.koofr.net"),
+    (
+        Provider::Backblaze,
+        "https://secure.backblaze.com/b2_buckets.htm",
+    ),
     (Provider::Filen, "https://app.filen.io"),
     (Provider::Pcloud, "https://my.pcloud.com"),
     (Provider::Box, "https://app.box.com/trash"),

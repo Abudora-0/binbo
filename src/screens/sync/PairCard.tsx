@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { cancelSync, pairHistory, type Account, type Pair, type SyncJob } from "../../api/rclone";
 import { driveStyle } from "../../components/driveStyle";
 import { PairRoute } from "../../components/PairRoute";
+import { ProgressBar } from "../../components/ProgressBar";
 import { formatWhen } from "../../format";
 import {
   jobText,
@@ -17,7 +18,7 @@ interface Props {
   ready: boolean;
   paused: boolean;
   onSync: () => void;
-  onPreview: () => void;
+  onPreview?: () => void;
   onEdit: () => void;
   onRemove: () => void;
 }
@@ -34,7 +35,6 @@ export function PairCard({ pair, account, ready, paused, onSync, onPreview, onEd
       : status
         ? OUTCOMES[status]
         : { label: "Not synced yet", tone: "plain" as const };
-  const done = (progress && percentDone(progress)) ?? 0;
 
   return (
     <li className="pair-card" style={driveStyle(account.colorSlot)}>
@@ -53,7 +53,7 @@ export function PairCard({ pair, account, ready, paused, onSync, onPreview, onEd
           ) : (
             <>
               <button className="primary" onClick={onSync} disabled={!ready || paused}>Sync now</button>
-              <button onClick={onPreview} disabled={!ready}>Preview</button>
+              {onPreview && <button onClick={onPreview} disabled={!ready}>Preview</button>}
               <button onClick={onEdit}>Edit</button>
               <button onClick={onRemove}>Remove</button>
             </>
@@ -64,11 +64,7 @@ export function PairCard({ pair, account, ready, paused, onSync, onPreview, onEd
         </div>
       </div>
 
-      {progress && (
-        <span className="meter">
-          <span style={{ width: `${done}%` }} />
-        </span>
-      )}
+      {progress && <ProgressBar percent={percentDone(progress)} label="Sync progress" />}
       {showHistory && <History pair={pair} />}
     </li>
   );

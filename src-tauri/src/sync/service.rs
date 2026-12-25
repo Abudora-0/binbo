@@ -43,6 +43,8 @@ const EVENT_BACKLOG: usize = 32;
 pub enum Event {
     /// A pair, a run or the pause switch changed.
     Changed,
+    /// How far the check for a preview has got.
+    Checking { looked: u64, expected: u64 },
     /// A run stopped because the user has to look first.
     NeedsReview(Pair),
 }
@@ -245,14 +247,29 @@ impl Service {
         let (cancel, mut cancelled) = watch::channel(false);
         *lock(&self.0.planning) = Some(cancel);
         *lock(&self.0.pending) = None;
+        // The last check of this pair knows best how much there is to look at.
+        let count = pair_id.map(|id| format!("listed_{id}"));
+        let last = match &count {
+            Some(key) => self.0.db.setting(key)?.and_then(|text| text.parse().ok()),
+            None => None,
+        };
+        let expected = match last {
+            Some(listed) => listed,
+            None => plan::estimate(&settings.local_path).await,
+        };
+        let looked = |looked| self.emit(Event::Checking { looked, expected });
         let plan = tokio::select! {
             biased;
             // Also ends when a newer plan takes this one's place.
             _ = cancelled.wait_for(|cancelled| *cancelled) => {
                 return Err(Error::Invalid("The preview was cancelled.".into()));
             }
-            plan = plan::build(&self.0.engine, &drive, &settings, limit, state.as_deref()) => plan?,
+            plan = plan::build(&self.0.engine, &drive, &settings, limit, state.as_deref(), &looked) => plan?,
         };
+
+        if let Some(key) = &count {
+            self.0.db.set_setting(key, &plan.listed.to_string())?;
+        }
 
         let id = self.0.next_plan.fetch_add(1, Ordering::Relaxed);
         let view = view(id, first_review, &plan);
@@ -331,6 +348,21 @@ impl Service {
             Ok(ids) => self.run_each(ids, false).await,
             Err(error) => log::error!("could not look for scheduled checks: {error}"),
         }
+    }
+
+    /// The run Binbo opens for each day: every reviewed pair, as a scheduled check
+    /// would. False if one of them now needs the user.
+    pub async fn run_daily(&self) -> Result<bool> {
+        if self.paused() {
+            return Ok(true);
+        }
+        let _turn = self.0.queue.lock().await;
+        let ids = self.0.db.pairs()?.into_iter().map(|pair| pair.id).collect();
+        self.run_each(ids, false).await;
+        Ok(!self.0.db.pairs()?.iter().any(|pair| {
+            pair.reviewed_at.is_some()
+                && matches!(pair.last_status, Some(Outcome::Review | Outcome::Failed))
+        }))
     }
 
     async fn run_each(&self, ids: Vec<i64>, replace_local: bool) {

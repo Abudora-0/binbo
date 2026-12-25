@@ -83,6 +83,18 @@ p {
   --drive-1-icon: #5fcb8a;
   --drive-2-icon: #f5c531;
   --drive-3-icon: #79bff0;
+  --drive-4: #ff7a70;
+  --drive-4-tint: #4c201d;
+  --drive-4-on: #2c0806;
+  --drive-4-icon: #ff7a70;
+  --drive-5: #5cf07a;
+  --drive-5-tint: #174a25;
+  --drive-5-on: #04200b;
+  --drive-5-icon: #5cf07a;
+  --drive-6: #b79bf5;
+  --drive-6-tint: #32265a;
+  --drive-6-on: #160b33;
+  --drive-6-icon: #b79bf5;
 }
 
 .navbar-inner {
@@ -525,6 +537,29 @@ button.trash {
   display: block;
   height: 100%;
   background: var(--drive, var(--accent));
+}
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress .meter {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.progress .meter > span {
+  transition: width 400ms ease;
+}
+
+.checking .progress {
+  max-width: 360px;
+  margin: 16px 0;
 }
 
 /* Folder tabs */
@@ -1687,6 +1722,48 @@ button.large {
   text-align: right;
 }
 
+.search-results ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-results li {
+  border-top: 1px solid var(--rule);
+}
+
+.search-results li button {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 14px;
+  width: 100%;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.search-results li button:hover {
+  background: var(--row-selected);
+}
+
+.search-name {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.search-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-name strong {
+  font-size: 15px;
+}
+
 .change-empty {
   margin: 16px 0;
 }
@@ -2280,6 +2357,11 @@ button.choice .account-email {
   text-align: center;
 }
 
+.stepper output.time {
+  min-width: 112px;
+  font-size: 21px;
+}
+
 .stack-row {
   margin-top: 14px;
 }
@@ -2521,17 +2603,62 @@ button.choice .account-email {
 
 /* Several services, and several drives as one */
 
-.services {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.service-select {
+  position: relative;
 }
 
-.add-drive button.service {
-  gap: 1px;
-  padding: 9px 12px;
-  border-radius: 12px;
+.select-button,
+.select-list button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.select-button {
+  padding: 10px 12px;
+  border: 1.5px solid var(--rule2);
+  border-radius: 10px;
+}
+
+.select-button .muted,
+.select-list .muted {
+  margin-left: auto;
   font-size: 13px;
+}
+
+.select-caret {
+  width: 8px;
+  height: 8px;
+  margin: -4px 4px 0;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.select-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  padding: 4px;
+  border: 1.5px solid var(--rule2);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.select-list button {
+  padding: 9px 10px;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.select-list button[aria-selected="true"] {
+  background: var(--row-selected);
 }
 
 .service-notes {

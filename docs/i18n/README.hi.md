@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.5.0-2f6fdb" alt="">
+  <img src="https://img.shields.io/badge/version-1.6.0-2f6fdb" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="">
   <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="">
 </p>
@@ -29,7 +29,7 @@
   <a href="README.pt-BR.md">Português</a>
 </p>
 
-Binbo आपके Google Drive, MEGA, Koofr और Filen खाते साथ-साथ दिखाता है, ताकि बार-बार साइन इन और आउट न करना पड़े।
+Binbo आपके Google Drive, MEGA, Koofr और Backblaze B2 खाते साथ-साथ दिखाता है, ताकि बार-बार साइन इन और आउट न करना पड़े।
 
 ## यह क्या करता है
 

@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::time::{sleep, Duration};
 
@@ -16,6 +16,7 @@ use crate::{
     google::Change,
     problem,
     provider::Provider,
+    random,
     rclone::client::{Client, Entry},
 };
 
@@ -25,6 +26,8 @@ const MAX_NAME_LENGTH: usize = 255;
 /// How much of a text file a preview shows.
 pub const TEXT_PREVIEW: u64 = 256 * 1024;
 
+/// The file that holds an empty Backblaze folder open.
+const FOLDER_MARKER: &str = ".bzEmpty";
 /// Removals go to the trash rather than for good.
 const TRASH: &str = "use_trash=true";
 /// Leaves Google-native files out, which have no file to copy.
@@ -152,6 +155,13 @@ impl Root {
         a == b || (self.places.iter().any(ignores_case) && a.to_lowercase() == b.to_lowercase())
     }
 
+    /// Combined drives never hold Backblaze, so it is all of the drive or none of it.
+    pub fn is_backblaze(&self) -> bool {
+        self.places
+            .iter()
+            .any(|place| place.is(Provider::Backblaze))
+    }
+
     pub fn has_google(&self) -> bool {
         self.places.iter().any(|place| place.is(Provider::Google))
     }
@@ -224,13 +234,20 @@ pub struct Storage {
 }
 
 pub async fn storage(client: &Client, root: &Root) -> Result<Storage> {
+    if root.is_backblaze() {
+        return Ok(Storage::default());
+    }
     client
         .call("operations/about", json!({ "fs": root.fs() }))
         .await
 }
 
 pub async fn list(client: &Client, root: &Root, path: &str) -> Result<Vec<Entry>> {
-    client.list(&root.fs(), path).await
+    let mut entries = client.list(&root.fs(), path).await?;
+    if root.is_backblaze() {
+        entries.retain(|entry| entry.name != FOLDER_MARKER);
+    }
+    Ok(entries)
 }
 
 #[derive(Deserialize)]
@@ -242,21 +259,34 @@ pub(crate) struct ListedFile {
 
 /// Every file below a folder. One that does not exist yet holds none.
 pub(crate) async fn list_files(client: Client, fs: String) -> Result<Vec<ListedFile>> {
+    let opt = json!({ "recurse": true, "filesOnly": true, "noModTime": true });
+    match list_below(&client, fs, opt).await {
+        Err(error) if problem::is_missing_folder(&error) => Ok(Vec::new()),
+        files => files,
+    }
+}
+
+/// Every file and folder in a drive, for searching it.
+pub async fn everything(client: &Client, root: &Root) -> Result<Vec<Entry>> {
+    let mut entries: Vec<Entry> = list_below(client, root.fs(), json!({ "recurse": true })).await?;
+    if root.is_backblaze() {
+        entries.retain(|entry| entry.name != FOLDER_MARKER);
+    }
+    Ok(entries)
+}
+
+/// A listing of everything below the top of `fs`, run as a job because it can be long.
+async fn list_below<T: DeserializeOwned>(
+    client: &Client,
+    fs: String,
+    opt: Value,
+) -> Result<Vec<T>> {
     let job = client
         .start_job(
             "operations/list",
-            json!({
-                "fs": fs,
-                "remote": "",
-                "opt": { "recurse": true, "filesOnly": true, "noModTime": true },
-                "_config": { "UseListR": true },
-            }),
+            json!({ "fs": fs, "remote": "", "opt": opt, "_config": { "UseListR": true } }),
         )
-        .await;
-    let job = match job {
-        Err(error) if problem::is_missing_folder(&error) => return Ok(Vec::new()),
-        job => job?,
-    };
+        .await?;
     loop {
         let mut status: Value = client.call("job/status", json!({ "jobid": job })).await?;
         if status["finished"] != true {
@@ -265,18 +295,12 @@ pub(crate) async fn list_files(client: Client, fs: String) -> Result<Vec<ListedF
         }
         if status["success"] != true {
             let reason = status["error"].as_str().unwrap_or_default();
-            let error = Error::Rclone(reason.to_owned());
-            return if problem::is_missing_folder(&error) {
-                Ok(Vec::new())
-            } else {
-                Err(error)
-            };
+            return Err(Error::Rclone(reason.to_owned()));
         }
         // Nothing at all to list comes back as null.
-        let files: Option<Vec<ListedFile>> =
-            serde_json::from_value(status["output"]["list"].take())
-                .map_err(|error| Error::Rclone(format!("could not read a listing: {error}")))?;
-        return Ok(files.unwrap_or_default());
+        let entries: Option<Vec<T>> = serde_json::from_value(status["output"]["list"].take())
+            .map_err(|error| Error::Rclone(format!("could not read a listing: {error}")))?;
+        return Ok(entries.unwrap_or_default());
     }
 }
 
@@ -324,7 +348,36 @@ pub fn as_text(part: Part) -> Result<TextPreview> {
 pub async fn create_folder(client: &Client, root: &Root, parent: &str, name: &str) -> Result<()> {
     let name = validate_name(name)?;
     expect_free(client, root, parent, name, None).await?;
-    make_folder(client, root, &join(parent, name)).await
+    let path = join(parent, name);
+    if root.is_backblaze() {
+        return mark_folder(client, root, &path).await;
+    }
+    make_folder(client, root, &path).await
+}
+
+/// Backblaze has no empty folders, so one is held open by a file, as its site does.
+async fn mark_folder(client: &Client, root: &Root, path: &str) -> Result<()> {
+    let empty = std::env::temp_dir().join(format!("binbo-{}", random::hex::<8>()?));
+    std::fs::create_dir(&empty)?;
+    let result = async {
+        std::fs::write(empty.join(FOLDER_MARKER), b"")?;
+        run(
+            client,
+            "operations/copyfile",
+            json!({
+                "srcFs": empty.display().to_string(),
+                "srcRemote": FOLDER_MARKER,
+                "dstFs": root.fs(),
+                "dstRemote": join(path, FOLDER_MARKER),
+            }),
+        )
+        .await
+    }
+    .await;
+    if let Err(error) = std::fs::remove_dir_all(&empty) {
+        log::warn!("could not remove {}: {error}", empty.display());
+    }
+    result
 }
 
 /// Makes a folder and whatever is missing above it. Fine if it is already there.
@@ -422,18 +475,25 @@ pub async fn trash(client: &Client, root: &Root, item: &Item) -> Result<Option<I
             change: Change::Trash,
         }));
     }
-    let method = if item.is_dir {
-        "operations/purge"
+    // Purging a Backblaze folder would delete every version for good. Deleting the
+    // files in it only hides them, and the folder goes with the last one.
+    let (method, params) = if !item.is_dir {
+        (
+            "operations/deletefile",
+            json!({ "fs": root.trash_fs(), "remote": item.path() }),
+        )
+    } else if root.is_backblaze() {
+        (
+            "operations/delete",
+            json!({ "fs": join_fs(&root.trash_fs(), &item.path()) }),
+        )
     } else {
-        "operations/deletefile"
+        (
+            "operations/purge",
+            json!({ "fs": root.trash_fs(), "remote": item.path() }),
+        )
     };
-    run(
-        client,
-        method,
-        json!({ "fs": root.trash_fs(), "remote": item.path() }),
-    )
-    .await
-    .map(|()| None)
+    run(client, method, params).await.map(|()| None)
 }
 
 /// Uploads one local file, numbered if its name is `taken`. Nothing is ever replaced.

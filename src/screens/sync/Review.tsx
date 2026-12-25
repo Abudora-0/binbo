@@ -151,7 +151,7 @@ export function Review({ account, settings, plan, error, starting, onStart, onEd
           </div>
         </div>
         {shown.length === 0 && (
-          <p className="muted change-empty">{changes === 0 ? "Both folders are already in step." : "Nothing of this kind."}</p>
+          <p className="muted change-empty">{changes === 0 ? "Both folders are already synced." : "Nothing of this kind."}</p>
         )}
         <ul>
           {shown.map((change) => (

@@ -68,7 +68,9 @@ function sum(parts: (StorageState | undefined)[]): StorageState {
 export function freeText(state: StorageState | undefined): string {
   if (state === undefined || state === "loading") return "Checking…";
   if (state === "error") return "Space unknown";
-  return state.free === null ? "No limit" : `${formatSize(state.free)} free`;
+  if (state.free !== null) return `${formatSize(state.free)} free`;
+  // Backblaze reports nothing at all, unlike an account without a limit.
+  return state.used === null ? "Space not shown" : "No limit";
 }
 
 export function usedPercent(state: StorageState | undefined): number {

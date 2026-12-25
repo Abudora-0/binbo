@@ -1,9 +1,10 @@
 import { openSetupPage, type Login } from "../api/rclone";
 import { SERVICES, type ServiceName } from "../drives";
 
-export const NO_LOGIN: Login = { email: "", password: "", code: "" };
+export const NO_LOGIN: Login = { email: "", password: "", code: "", bucket: "" };
 
-export const isFilled = ({ email, password }: Login) => email.trim() !== "" && password !== "";
+export const isFilled = (service: ServiceName, { email, password, bucket }: Login) =>
+  email.trim() !== "" && password !== "" && (service !== "backblaze" || bucket.trim() !== "");
 
 interface Props {
   service: ServiceName;
@@ -16,6 +17,9 @@ interface Props {
 export function LoginFields({ service, login, disabled, onChange }: Props) {
   const { name, typed } = SERVICES[service];
   const appPassword = typed === "app password";
+  if (typed === "application key") {
+    return <KeyFields login={login} disabled={disabled} onChange={onChange} />;
+  }
   return (
     <>
       <label className="field">
@@ -61,6 +65,38 @@ export function LoginFields({ service, login, disabled, onChange }: Props) {
           />
         </label>
       )}
+    </>
+  );
+}
+
+/** Backblaze signs apps in with a key of their own, for one bucket or all of them. */
+function KeyFields({ login, disabled, onChange }: Omit<Props, "service">) {
+  const fields = [
+    { field: "email", label: "Key ID", type: "text" },
+    { field: "password", label: "Application key", type: "password" },
+    { field: "bucket", label: "Bucket name", type: "text" },
+  ] as const;
+  return (
+    <>
+      {fields.map(({ field, label, type }) => (
+        <label key={field} className="field">
+          <span className="eyebrow">{label}</span>
+          <input
+            type={type}
+            value={login[field]}
+            onChange={(e) => onChange({ ...login, [field]: e.target.value })}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+          />
+        </label>
+      ))}
+      <p className="muted login-help">
+        On the Backblaze website, make a private bucket, then an application key that can read and write it.{" "}
+        <button type="button" className="link" onClick={() => void openSetupPage("backblazeKeys")}>
+          Make an application key
+        </button>
+      </p>
     </>
   );
 }
