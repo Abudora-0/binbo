@@ -373,7 +373,7 @@ const MODES = {
     consequence: "Files removed in the drive move to the Recycle Bin, after you say so.",
   },
   two: {
-    sentence: "Documents\\Thesis and University /Thesis are kept in step both ways.",
+    sentence: "Documents\\Thesis and University /Thesis are kept synced both ways.",
     consequence: "A file changed on both sides is kept twice, and one copy gets a .conflict number.",
   },
 };
@@ -435,10 +435,10 @@ const PAIRS = [
   ["D:\\Handover", "Work, one-way down"],
 ];
 const TRAY = {
-  "in-step": { status: "All pairs in step", pairs: [["In step", "good"], ["In step", "good"], ["In step", "good"]] },
-  syncing: { status: "Syncing 1 pair", pairs: [["Syncing 63%", "run"], ["In step", "good"], ["In step", "good"]] },
-  review: { status: "1 pair needs your review", pairs: [["In step", "good"], ["Review", "warn"], ["In step", "good"]] },
-  problem: { status: "1 pair could not sync", pairs: [["In step", "good"], ["In step", "good"], ["Failed", "bad"]] },
+  "in-step": { status: "All pairs synced", pairs: [["Synced", "good"], ["Synced", "good"], ["Synced", "good"]] },
+  syncing: { status: "Syncing 1 pair", pairs: [["Syncing 63%", "run"], ["Synced", "good"], ["Synced", "good"]] },
+  review: { status: "1 pair needs your review", pairs: [["Synced", "good"], ["Review", "warn"], ["Synced", "good"]] },
+  problem: { status: "1 pair could not sync", pairs: [["Synced", "good"], ["Synced", "good"], ["Failed", "bad"]] },
   paused: { status: "Paused. Nothing syncs until you resume.", pairs: [["Paused", "plain-tone"], ["Paused", "plain-tone"], ["Paused", "plain-tone"]] },
 };
 let beforePause = "in-step";

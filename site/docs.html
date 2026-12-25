@@ -74,7 +74,7 @@
   </nav>
   <article class="docs-body">
     <h1>Binbo docs</h1>
-    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, Koofr and Filen accounts side by side in one Windows app, and keeps folders on your PC in step with them. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
+    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, Koofr and Backblaze B2 accounts side by side in one Windows app, and keeps folders on your PC synced with them. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
 </div>
 <section id="install">
 <h2>Install</h2>
@@ -93,17 +93,17 @@
 <tr><td>Google Drive</td><td>In the browser, with your own Google app</td><td>You make this app once, in about 10 minutes. The <a href="/setup">setup guide</a> shows each step.</td></tr>
 <tr><td>MEGA</td><td>Email and password, in Binbo</td><td>Open a new account once in a browser first. Only one-way sync works.</td></tr>
 <tr><td>Koofr</td><td>Email and an app password, in Binbo</td><td>Make the <a href="https://app.koofr.net/app/admin/preferences/password">app password</a> on Koofr's website. Your normal password does not work in other apps.</td></tr>
-<tr><td>Filen</td><td>Email and password, in Binbo</td><td>Sign in to a free account at least once every three months, or Filen can delete its files.</td></tr>
+<tr><td>Backblaze B2</td><td>Application key and bucket name, in Binbo</td><td>Make a private bucket, then an application key that can read and write it. Removed files stay hidden in the bucket and still count as storage. It cannot be part of a combined drive.</td></tr>
 </tbody>
 </table></div>
 <p>Give each drive a name you will recognise, such as Personal or University.</p>
 </section>
 <section id="work-with-files">
 <h2>Work with files</h2>
-<p>Each drive has its own tab with its address and free space. You can sort a folder, find files in it by name, and preview images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in your browser.</p>
+<p>Each drive has its own tab with its address and free space. You can sort a folder, search the whole drive by name, and preview images, PDFs, video, audio and text. Google Docs, Sheets and Slides open in your browser.</p>
 <p>Select one file, a range or a whole folder, then download, move or trash them together. Files you delete go to the trash of that drive.</p>
 <h3 id="work-with-files-see-the-trash">See the trash and restore from it</h3>
-<p>Choose <strong>Trash</strong> above the file list. Pick what you want back and choose <strong>Restore</strong>, and it returns to where it was. This works for Google Drive and Koofr. Binbo cannot list the trash of MEGA and Filen, so for those a button opens their site. Google removes files from its trash after 30 days.</p>
+<p>Choose <strong>Trash</strong> above the file list. Pick what you want back and choose <strong>Restore</strong>, and it returns to where it was. This works for Google Drive and Koofr. Binbo cannot list what was removed from MEGA or Backblaze B2, so for those a button opens their site. Google removes files from its trash after 30 days.</p>
 </section>
 <section id="show-several-drives-as-one">
 <h2>Show several drives as one</h2>
@@ -125,7 +125,9 @@
 <tr><td>Two-way</td><td>Changes go both ways</td></tr>
 </tbody>
 </table></div>
-<p>Run it by hand, every hour or every day.</p>
+<p>Run it by hand, every hour or every day. <strong>Sync now</strong> shows the changes first; under <strong>Settings > Syncing</strong> you can have it start right away, and removals still wait for you.</p>
+<h3 id="sync-a-folder-once-a-day">Once a day, without opening Binbo yourself</h3>
+<p>Turn on <strong>Settings > Syncing > Sync once a day by itself</strong> and pick a time. Windows opens Binbo then, it syncs your folders and closes again. If the PC was off, it runs when you next sign in. Binbo stays open only if something needs you.</p>
 <h3 id="sync-a-folder-review-before-the-first-sync">Review before the first sync</h3>
 <p>Binbo first shows every file it would add, update or remove. Nothing happens until you agree.</p>
 <h3 id="sync-a-folder-the-safety-stop">The safety stop</h3>
