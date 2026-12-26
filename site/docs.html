@@ -68,13 +68,14 @@
       <li><a href="#sync-a-folder">Sync a folder</a></li>
       <li><a href="#use-a-drive-in-file-explorer">Use a drive in File Explorer</a></li>
       <li><a href="#in-the-background">In the background</a></li>
+      <li><a href="#on-your-phone">On your phone</a></li>
       <li><a href="#your-data">Your data</a></li>
       <li><a href="#troubleshooting">Troubleshooting</a></li>
     </ul>
   </nav>
   <article class="docs-body">
     <h1>Binbo docs</h1>
-    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, Koofr and Backblaze B2 accounts side by side in one Windows app, and keeps folders on your PC synced with them. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
+    <div class="docs-lead"><p>Binbo shows your Google Drive, MEGA, Koofr and Backblaze B2 accounts side by side in one Windows app, and keeps folders on your PC synced with them. There is an Android app for working with the files from your phone. This page covers connecting accounts, working with files, syncing safely, and fixing common problems.</p>
 </div>
 <section id="install">
 <h2>Install</h2>
@@ -147,6 +148,18 @@
 <h3 id="in-the-background-the-engine-stays-up-to-date">The engine stays up to date</h3>
 <p>Binbo uses rclone to move files. Once a day it looks for a newer rclone, waits until that release is a week old, and tries it on test folders before using it. If a new version fails, Binbo goes back to the one it came with.</p>
 </section>
+<section id="on-your-phone">
+<h2>On your phone</h2>
+<p>The Android app talks to your drives itself, so it works with the PC switched off. It needs Android 10 or newer on an ARM phone, 64-bit or 32-bit, which covers nearly every Android phone.</p>
+<ol>
+<li>On the phone, <a href="/android">download the APK</a> and open it. Android asks you to let your browser install apps. Allow it, then install.</li>
+<li>On the PC, open the Drives screen, choose <strong>Add to phone</strong> and pick the drives.</li>
+<li>On the phone, choose <strong>Add from PC</strong>, scan each QR code, then type the code the PC shows.</li>
+</ol>
+<p>Drives are only signed in on the PC, so nothing is typed on the phone but that code. A drive you add on the PC later needs another scan.</p>
+<p>The phone app can browse, search, preview PDFs, pictures and text, open other files in another app, upload, download to <code>Downloads/Binbo</code>, make folders, rename, move and move to trash. It does not sync folders, show the trash or combine drives.</p>
+<p>The QR codes give access to every drive you pick, so do not photograph or share them. If you lose the phone, remove Binbo's access in your Google account, change your MEGA password, and delete the Koofr app password and the Backblaze key.</p>
+</section>
 <section id="your-data">
 <h2>Your data</h2>
 <p>Binbo has no server and collects nothing. Its settings, logs and encrypted sign-ins are in <code>%LOCALAPPDATA%\app.binbo.desktop</code>. The password for them is in Windows Credential Manager. Uninstalling keeps your settings unless you tick the box to delete them.</p>
@@ -158,7 +171,7 @@
 <h3 id="troubleshooting-google-says-the-app-is-not-verified">Google says the app is not verified</h3>
 <p>That is expected, because the app is your own. Choose <strong>Advanced</strong>, then <strong>Go to Binbo</strong>.</p>
 <h3 id="troubleshooting-a-drive-needs-a-new-sign-in">A drive needs a new sign-in</h3>
-<p>Choose <strong>Reconnect</strong> on the Drives screen and use the same account. Your pairs stay, and each one waits for a new review.</p>
+<p>Choose <strong>Reconnect</strong> on the Drives screen and use the same account. Your pairs stay, and each one waits for a new review. For the phone, reconnect on the PC, then use <strong>Add from PC</strong> again. The drive on the phone is updated.</p>
 <h3 id="troubleshooting-a-changed-file-on-mega-was-not-noticed">A changed file on MEGA was not noticed</h3>
 <p>MEGA does not keep edit times, so Binbo sees a change only if the size is different. Upload the file by hand.</p>
 <h3 id="troubleshooting-something-else">Something else</h3>

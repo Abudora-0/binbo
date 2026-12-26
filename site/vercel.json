@@ -3,7 +3,12 @@
   "redirects": [
     {
       "source": "/download",
-      "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.6.0/Binbo_1.6.0_x64-setup.exe",
+      "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.7.0/Binbo_1.7.0_x64-setup.exe",
+      "permanent": false
+    },
+    {
+      "source": "/android",
+      "destination": "https://github.com/Abudora-0/binbo/releases/download/v1.7.0/Binbo_1.7.0.apk",
       "permanent": false
     }
   ],
