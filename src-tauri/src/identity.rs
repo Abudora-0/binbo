@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::web;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const ABOUT: &str = "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)";
@@ -13,7 +14,7 @@ const ABOUT: &str = "https://www.googleapis.com/drive/v3/about?fields=user(email
 pub async fn email(access_token: &str) -> Result<String> {
     let failed =
         |error: reqwest::Error| Error::Invalid(format!("Google did not name the account: {error}"));
-    let answer: Value = reqwest::Client::builder()
+    let answer: Value = web::client()
         .timeout(TIMEOUT)
         .build()
         .map_err(failed)?

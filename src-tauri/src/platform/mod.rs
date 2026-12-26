@@ -15,7 +15,10 @@ mod android;
 mod windows;
 
 #[cfg(target_os = "android")]
-pub use android::{native_library_dir, secrets_plugin};
+pub use android::{
+    device_plugin, keep_working, native_library_dir, open_file, open_link, pick_files,
+    save_to_downloads, scan_code,
+};
 
 /// Given to the copy started at sign-in, which stays in the tray.
 #[cfg(desktop)]

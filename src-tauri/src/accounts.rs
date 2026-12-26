@@ -11,6 +11,7 @@ use crate::{
     google::{self, Change, Credentials, TrashedFile},
     identity,
     koofr::Koofr,
+    problem,
     provider::Provider,
     random,
     rclone::{
@@ -172,6 +173,14 @@ pub async fn connect(
 /// one bucket of it, so paths start inside the bucket.
 fn key_remote(remote: &str) -> String {
     format!("{remote}_key")
+}
+
+/// Every rclone remote an account keeps, the one it points at first.
+pub(crate) fn remote_names(provider: Provider, remote: &str) -> Vec<String> {
+    remotes(provider, remote, &Value::Null)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect()
 }
 
 /// The rclone remotes one account needs: name, type and settings.
@@ -403,7 +412,10 @@ pub async fn koofr(client: &Client, remote: &str) -> Result<Koofr> {
 }
 
 fn signed_out() -> Error {
-    Error::Invalid("Google no longer accepts this sign-in. Reconnect the drive.".into())
+    Error::Invalid(format!(
+        "Google no longer accepts this sign-in. {}",
+        problem::RECONNECT
+    ))
 }
 
 /// Only Google Drive is reached by file id.
@@ -418,7 +430,7 @@ fn google_remote(db: &Db, id: i64) -> Result<String> {
     Ok(account.rclone_remote_name)
 }
 
-async fn config(client: &Client, remote: &str) -> Result<Value> {
+pub(crate) async fn config(client: &Client, remote: &str) -> Result<Value> {
     client.call("config/get", json!({ "name": remote })).await
 }
 
@@ -501,7 +513,7 @@ async fn tried(client: &Client, provider: Provider, parameters: Value) -> Result
     Ok(session)
 }
 
-async fn forget_connections(client: &Client) -> Result<()> {
+pub(crate) async fn forget_connections(client: &Client) -> Result<()> {
     client.call::<Value>("fscache/clear", json!({})).await?;
     Ok(())
 }

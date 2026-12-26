@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use tokio::time::sleep;
 
 use crate::error::{Error, Result};
+use crate::{problem, web};
 
 const SITE: &str = "https://app.koofr.net";
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -66,10 +67,7 @@ impl Koofr {
     }
 
     fn new(site: &str, user: &str, password: &str) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .build()
-            .map_err(failed)?;
+        let http = web::client().timeout(TIMEOUT).build().map_err(failed)?;
         Ok(Self {
             http,
             site: site.to_owned(),
@@ -162,7 +160,10 @@ fn failed(error: reqwest::Error) -> Error {
 }
 
 fn signed_out() -> Error {
-    Error::Invalid("Koofr no longer accepts this sign-in. Reconnect the drive.".into())
+    Error::Invalid(format!(
+        "Koofr no longer accepts this sign-in. {}",
+        problem::RECONNECT
+    ))
 }
 
 /// Undoes how rclone hides a password in its config.

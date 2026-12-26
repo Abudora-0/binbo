@@ -141,7 +141,7 @@ async fn situation(app: &AppHandle, update: &Update, starting: bool) -> Result<S
         automatic: Preferences::load(&state.db)?.auto_update,
         tried: state.db.setting(TRIED_SETTING)?.as_ref() == Some(&update.version),
         mounted: state.mounted().await,
-        working: state.working().await,
+        working: state.working(&app.state()).await,
         unobtrusive: starting || desktop::main_is_hidden(app),
     })
 }
@@ -156,13 +156,13 @@ pub async fn install(app: &AppHandle) -> Result<()> {
         return Err(Error::Invalid("There is no update to install.".into()));
     };
     let state = app.state::<App>();
-    expect_idle(&state).await?;
+    expect_idle(app).await?;
     let installer = update
         .download(|_, _| {}, || {})
         .await
         .map_err(|error| Error::Invalid(format!("Could not download the update: {error}")))?;
     // Something may have started while it was downloading.
-    expect_idle(&state).await?;
+    expect_idle(app).await?;
 
     state.db.set_setting(TRIED_SETTING, &update.version)?;
     let hidden = desktop::main_is_hidden(app);
@@ -178,8 +178,8 @@ pub async fn install(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-async fn expect_idle(app: &App) -> Result<()> {
-    if app.working().await {
+async fn expect_idle(app: &AppHandle) -> Result<()> {
+    if app.state::<App>().working(&app.state()).await {
         return Err(Error::Invalid(
             "A sync, transfer or sign-in is running. Update when it has finished.".into(),
         ));

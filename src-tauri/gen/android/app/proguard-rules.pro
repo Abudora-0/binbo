@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Google's QR scanner creates these by name. Its own rule keeps the classes but not their
+# constructors, so without this scanning fails in release builds with a null error.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}

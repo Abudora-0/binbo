@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/poppins':
+        specifier: 6.0.0
+        version: 6.0.0
       '@fontsource/schibsted-grotesk':
         specifier: ^5.3.0
         version: 5.3.0
@@ -20,6 +23,9 @@ importers:
       '@tauri-apps/plugin-dialog':
         specifier: ^2.9.0
         version: 2.9.0
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -47,6 +53,9 @@ importers:
         version: 8.4.1
 
 packages:
+
+  '@fontsource/poppins@6.0.0':
+    resolution: {integrity: sha512-H1aENz9cCd0b5L5S/wFGo7/kyFzX0JpJ4jwjw3xpVstzbIKjnpgZ4oRmVx0ALn57+0OvrHq+0zf4e14ZiCO9TA==}
 
   '@fontsource/schibsted-grotesk@5.3.0':
     resolution: {integrity: sha512-9k+Fd2eg7umKxI2JV2HtDcOkXEM0iJx0u4Iu1b+QHikVU8Sl/MtozJ/mtZfsltR6xnVGSQjpcxXQeJPW0KGpIA==}
@@ -493,6 +502,10 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
+  pdfjs-dist@6.5.438:
+    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+    engines: {node: '>=22.13.0 || >=24'}
+
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
 
@@ -577,7 +590,12 @@ packages:
       yaml:
         optional: true
 
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+
 snapshots:
+
+  '@fontsource/poppins@6.0.0': {}
 
   '@fontsource/schibsted-grotesk@5.3.0': {}
 
@@ -827,6 +845,8 @@ snapshots:
 
   napi-windows-process-start-time@0.1.0:
     optional: true
+
+  pdfjs-dist@6.5.438: {}
 
   picocolors@1.1.1: {}
 

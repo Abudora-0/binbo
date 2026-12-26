@@ -5,7 +5,10 @@
     "beforeBuildCommand": "node scripts/android-rclone.mjs && pnpm build"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "Binbo" }]
+    "windows": [{ "label": "main", "title": "Binbo" }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: preview: http://preview.localhost; media-src preview: http://preview.localhost; connect-src 'self' ipc: http://ipc.localhost http://preview.localhost"
+    }
   },
   "bundle": {
     "externalBin": []

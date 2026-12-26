@@ -5,7 +5,7 @@ mod accounts;
 pub mod combined;
 #[cfg(desktop)]
 mod commands;
-mod db;
+pub mod db;
 #[cfg(desktop)]
 mod desktop;
 #[cfg(desktop)]
@@ -14,6 +14,7 @@ pub mod drive;
 #[cfg(desktop)]
 pub mod engine_update;
 pub mod error;
+mod files;
 pub mod google;
 mod identity;
 mod koofr;
@@ -24,22 +25,26 @@ mod mounts;
 mod platform;
 #[cfg(desktop)]
 mod preferences;
-#[cfg(desktop)]
 mod preview;
 mod problem;
 pub mod provider;
 mod random;
 pub mod rclone;
 pub mod sign_in;
+// Only the phone moves files through it, but its test runs on the PC.
+#[cfg(any(mobile, test))]
+mod staging;
 #[cfg(desktop)]
 mod startup;
 #[cfg(desktop)]
 pub mod sync;
+pub mod transfer;
 mod trash;
 #[cfg(desktop)]
 mod tray;
 #[cfg(desktop)]
 mod updates;
+mod web;
 
 #[cfg(mobile)]
 pub use mobile::run;

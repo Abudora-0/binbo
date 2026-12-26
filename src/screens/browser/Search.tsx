@@ -10,7 +10,7 @@ const SHOWN = 100;
 /** The last drive listed, so typing and coming back do not ask the service again. */
 let cache: { key: string; listing: Promise<Listing> } | null = null;
 
-function everything(accountId: number, revision: number) {
+export function everything(accountId: number, revision: number) {
   const key = `${accountId}:${revision}`;
   if (cache?.key !== key) {
     const listing = listEverything(accountId);

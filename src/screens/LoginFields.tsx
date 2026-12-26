@@ -1,10 +1,17 @@
-import { openSetupPage, type Login } from "../api/rclone";
+import { openSetupPage, type Account, type Login } from "../api/rclone";
 import { SERVICES, type ServiceName } from "../drives";
 
 export const NO_LOGIN: Login = { email: "", password: "", code: "", bucket: "" };
 
 export const isFilled = (service: ServiceName, { email, password, bucket }: Login) =>
   email.trim() !== "" && password !== "" && (service !== "backblaze" || bucket.trim() !== "");
+
+/** What signing a drive in again starts from: the part of its sign-in that Binbo knows. */
+export const loginFor = ({ provider, email }: Account): Login => ({
+  ...NO_LOGIN,
+  // A Backblaze drive is labelled with its bucket rather than an email.
+  [provider === "backblaze" ? "bucket" : "email"]: email ?? "",
+});
 
 interface Props {
   service: ServiceName;

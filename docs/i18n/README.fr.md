@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.6.0-2f6fdb" alt="">
+  <img src="https://img.shields.io/badge/version-1.7.0-2f6fdb" alt="">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="">
   <img src="https://img.shields.io/badge/license-MIT-2f6fdb" alt="">
 </p>

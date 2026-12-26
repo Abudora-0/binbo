@@ -5,6 +5,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
+use crate::web;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -74,10 +75,7 @@ pub struct JobStatus {
 
 impl Client {
     pub fn new(base: String, user: String, password: String) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(REQUEST_TIMEOUT)
-            .build()?;
+        let http = web::client().no_proxy().timeout(REQUEST_TIMEOUT).build()?;
         Ok(Self {
             http,
             base,

@@ -1,0 +1,5 @@
+# pdf.js only needs this to draw outside a browser.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"
+minimumReleaseAgeExclude:
+  - '@fontsource/poppins@6.0.0'

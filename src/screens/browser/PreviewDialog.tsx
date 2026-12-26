@@ -7,7 +7,7 @@ import { joinPath, previewType, typeLabel, type PreviewType } from "../../files"
 import { formatSize } from "../../format";
 
 /** Images and PDFs are fetched whole before they show. Video and audio stream. */
-const SIZE_LIMITS: Partial<Record<PreviewType, number>> = {
+export const SIZE_LIMITS: Partial<Record<PreviewType, number>> = {
   image: 40 * 1024 * 1024,
   pdf: 60 * 1024 * 1024,
 };
@@ -109,7 +109,7 @@ export function PreviewDialog({ accountOf, folder, rows, current, onShow, onDown
         {tooBig ? (
           <p className="preview-message">This file is too large to preview. Download it to open it.</p>
         ) : (
-          <Content
+          <PreviewContent
             key={current}
             accountId={account.id}
             path={joinPath(folder, entry.name)}
@@ -146,7 +146,7 @@ interface ContentProps {
   type: PreviewType;
 }
 
-function Content({ accountId, path, file, name, type }: ContentProps) {
+export function PreviewContent({ accountId, path, file, name, type }: ContentProps) {
   const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
   if (type === "text") return <TextContent accountId={accountId} path={path} file={file} />;
 

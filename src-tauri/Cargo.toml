@@ -1,6 +1,6 @@
 [package]
 name = "binbo"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2021"
 
 [lib]
@@ -26,6 +26,16 @@ aes = "0.9"
 ctr = "0.10"
 base64 = "0.23"
 time = { version = "0.3", features = ["formatting"] }
+argon2 = "0.6.0"
+chacha20poly1305 = "0.11.0"
+qrcodegen = "1.8.0"
+flate2 = "1.1.11"
+
+# No OpenSSL or Java here, so TLS and the web's root certificates are built in.
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-root-certs = "1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
@@ -59,6 +69,13 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# The key behind "Add to phone" is slow on purpose, and unbearable without this.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

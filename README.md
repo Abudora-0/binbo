@@ -9,12 +9,13 @@
 <p align="center">
   <a href="https://binbo-drive.vercel.app">Website</a> |
   <a href="https://binbo-drive.vercel.app/download">Download for Windows</a> |
+  <a href="https://binbo-drive.vercel.app/android">Get the Android app</a> |
   <a href="https://binbo-drive.vercel.app/docs">Docs</a> |
   <a href="https://binbo-drive.vercel.app/setup">Google setup</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.6.0-2f6fdb" alt="Version 1.6.0">
+  <img src="https://img.shields.io/badge/version-1.7.0-2f6fdb" alt="Version 1.7.0">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-14213d" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/Rust-backend-b7410e?logo=rust&logoColor=white" alt="Rust backend">
@@ -73,6 +74,8 @@ them, and keep folders on your PC synced with folders in a drive.
 - Keeps running in the tray, with Ctrl Alt B to bring the window back.
 - Mounts a drive as a letter in File Explorer, if WinFsp is installed.
 - Follows the Windows light or dark theme, or the one you pick.
+- Hands your drives to an [Android app](https://binbo-drive.vercel.app/docs#on-your-phone) with a
+  QR code, so you can browse, preview, upload and download from your phone with the PC switched off.
 - Walks you through the first setup in three steps.
 - Looks for a new version when it starts and once a day, then asks you or updates by itself,
   whichever you choose.

@@ -101,7 +101,7 @@ async fn get(app: &AppHandle, version: Version) -> Result<()> {
     let binaries = state.engine.binaries();
     let folder = download(binaries, version).await?;
     // The trial opens a sign-in, and there can only be one at a time.
-    let sign_in = state.begin_sign_in()?;
+    let sign_in = state.sign_ins.begin()?;
     let result = settle(binaries, version, &folder).await;
     drop(sign_in);
     result
@@ -113,7 +113,7 @@ async fn switch_if_idle(app: &AppHandle) {
     let state = app.state::<App>();
     if state.engine.binaries().has_newer().await
         && desktop::main_is_hidden(app)
-        && !state.working().await
+        && !state.working(&app.state()).await
         && !state.mounted().await
     {
         state.engine.restart().await;

@@ -1,4 +1,4 @@
-import type { Entry } from "./api/rclone";
+import type { Entry, Item } from "./api/rclone";
 
 export type Kind =
   | "folder"
@@ -126,3 +126,14 @@ export const sortEntries = (entries: Entry[], { by, descending }: Sort = { by: "
 export const joinPath = (parent: string, name: string) => (parent ? `${parent}/${name}` : name);
 
 export const parentPath = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+
+/**
+ * What to hand the backend to change an item. `among` holds the folder's entries, and
+ * may hold others too.
+ */
+export function itemOf(entry: Entry, parent: string, among: Entry[]): Item {
+  const twins = among.filter((other) => other.path === entry.path && other.isDir === entry.isDir);
+  // A shared name is picked by id, as a path would not say which one is meant.
+  const id = twins.length > 1 ? entry.id : null;
+  return { parent, name: entry.name, isDir: entry.isDir, drives: entry.drives, ...(id && { id }) };
+}

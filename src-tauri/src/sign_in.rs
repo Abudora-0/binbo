@@ -1,7 +1,13 @@
 //! Signing in through the browser. rclone runs the exchange as a process of its own and hands back
 //! the token, which leaves Binbo to decide where the sign-in is shown.
 
-use std::{fs, path::Path, process::Stdio, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    process::Stdio,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
@@ -33,6 +39,91 @@ const DONE_PAUSE: Duration = Duration::from_millis(1500);
 /// The page rclone ends a sign-in on, and the title it has when that went well.
 const PAGE: &str = include_str!("sign_in_page.html");
 const DONE_TITLE: &str = "Binbo is connected";
+
+/// Pages used while setting up a sign-in.
+const SETUP_PAGES: &[(&str, &str)] = &[
+    ("project", "https://console.cloud.google.com/projectcreate"),
+    (
+        "driveApi",
+        "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+    ),
+    ("consent", "https://console.cloud.google.com/auth/overview"),
+    ("scopes", "https://console.cloud.google.com/auth/scopes"),
+    ("audience", "https://console.cloud.google.com/auth/audience"),
+    ("clients", "https://console.cloud.google.com/auth/clients"),
+    (
+        "koofrPassword",
+        "https://app.koofr.net/app/admin/preferences/password",
+    ),
+    ("backblazeKeys", "https://secure.backblaze.com/app_keys.htm"),
+];
+
+/// Takes a page's name, so the webview can never choose the address.
+pub fn setup_page(name: &str) -> Result<&'static str> {
+    SETUP_PAGES
+        .iter()
+        .find(|(page, _)| *page == name)
+        .map(|(_, url)| *url)
+        .ok_or_else(|| Error::Invalid("There is no such setup page.".into()))
+}
+
+/// The one sign-in that can be under way, as rclone listens on a fixed port for it.
+#[derive(Default)]
+pub struct Pending {
+    cancel: Mutex<Option<Arc<Notify>>>,
+    link: Mutex<Option<String>>,
+}
+
+impl Pending {
+    pub fn begin(&self) -> Result<Turn<'_>> {
+        let mut cancel = locked(&self.cancel);
+        if cancel.is_some() {
+            return Err(Error::Invalid("A sign-in is already in progress.".into()));
+        }
+        let turn = Arc::new(Notify::new());
+        *cancel = Some(turn.clone());
+        Ok(Turn {
+            pending: self,
+            cancel: turn,
+        })
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        locked(&self.cancel).is_some()
+    }
+
+    pub fn cancel(&self) {
+        if let Some(cancel) = locked(&self.cancel).as_ref() {
+            cancel.notify_one();
+        }
+    }
+
+    /// The address rclone waits on, once it has named it.
+    pub fn link(&self) -> Option<String> {
+        locked(&self.link).clone()
+    }
+
+    pub fn set_link(&self, link: &str) {
+        *locked(&self.link) = Some(link.to_owned());
+    }
+}
+
+/// Holds the place of the sign-in until it is dropped.
+pub struct Turn<'a> {
+    pending: &'a Pending,
+    pub cancel: Arc<Notify>,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *locked(&self.pending.cancel) = None;
+        *locked(&self.pending.link) = None;
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// What has become of a window opened for a sign-in.
 pub enum Window {

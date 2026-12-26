@@ -20,8 +20,9 @@ import { freeText, totalText, type StorageMap, type StorageState } from "../useS
 import type { SignIn } from "../useSignIn";
 import { AddAccount } from "./AddAccount";
 import { combinable, CombineDialog } from "./CombineDialog";
+import { PhoneDialog } from "./PhoneDialog";
 import { GoogleConnection } from "./GoogleConnection";
-import { isFilled, LoginFields, NO_LOGIN } from "./LoginFields";
+import { isFilled, LoginFields, loginFor } from "./LoginFields";
 import { SignInWaiting } from "./SignInWaiting";
 
 interface Props {
@@ -40,7 +41,7 @@ interface Props {
 
 type Open =
   | { dialog: "rename" | "remove" | "reconnect" | "members"; account: Account }
-  | { dialog: "combine" }
+  | { dialog: "combine" | "phone" }
   | null;
 
 export function DrivesScreen(props: Props) {
@@ -69,12 +70,20 @@ export function DrivesScreen(props: Props) {
       <section className="panel">
         <div className="split">
           <h1>Your drives</h1>
-          {free.length >= 2 && (
-            <button className="primary" onClick={() => setOpen({ dialog: "combine" })}>
-              <Icon name="combine" />
-              Show as one drive
-            </button>
-          )}
+          <div className="split-buttons">
+            {accounts.length > 0 && (
+              <button onClick={() => setOpen({ dialog: "phone" })} disabled={!ready}>
+                <Icon name="phone" />
+                Add to phone
+              </button>
+            )}
+            {free.length >= 2 && (
+              <button className="primary" onClick={() => setOpen({ dialog: "combine" })}>
+                <Icon name="combine" />
+                Show as one drive
+              </button>
+            )}
+          </div>
         </div>
         <div className="accent-bar" />
         <p className="muted">
@@ -120,6 +129,7 @@ export function DrivesScreen(props: Props) {
           onClose={close}
         />
       )}
+      {open?.dialog === "phone" && <PhoneDialog accounts={accounts} onClose={close} />}
       {open?.dialog === "members" && (
         <CombineDialog accounts={accounts} storage={storage} drive={open.account} onDone={onAccountsChanged} onClose={close} />
       )}
@@ -228,9 +238,7 @@ interface ReconnectProps {
 
 function ReconnectDialog({ account, onSubmit, onClose }: ReconnectProps) {
   const service = account.provider as ServiceName;
-  // A Backblaze drive is labelled with its bucket rather than an email.
-  const known = service === "backblaze" ? "bucket" : "email";
-  const [login, setLogin] = useState<Login>({ ...NO_LOGIN, [known]: account.email ?? "" });
+  const [login, setLogin] = useState<Login>(() => loginFor(account));
   const typed = SERVICES[service].typed !== undefined;
   return (
     <Dialog

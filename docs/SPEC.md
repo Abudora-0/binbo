@@ -227,6 +227,7 @@ A dialog over the main window the first time Binbo opens, until it is closed onc
 - One card per drive: name, address, a pill with the service, free space, a storage bar, and Browse files, Rename, Reconnect, Remove.
 - A combined drive has a card across the full width, before the others. Its bar has a piece per member, in that drive's color and as wide as the drive is large. In place of Reconnect and Remove it has Choose drives and Separate.
 - "Show as one drive" appears once two drives are free to combine.
+- "Add to phone" hands chosen drives to the Android app: QR codes first, then an 8 character code to type there. See `docs/ANDROID.md`.
 - Add a drive: pick a service (each shows its free plan), name it, sign in.
 
 ### 9.8 Wording

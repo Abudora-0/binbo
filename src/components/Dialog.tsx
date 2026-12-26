@@ -17,6 +17,8 @@ interface Props extends DialogWork {
   cancelLabel?: string;
   tone?: "primary" | "trash";
   canSubmit?: boolean;
+  /** Keeps it open after a submit, for a next step. */
+  stays?: boolean;
   children: ReactNode;
 }
 
@@ -39,7 +41,8 @@ export function Dialog(props: Props) {
     setError(null);
     try {
       await onSubmit();
-      onClose();
+      if (props.stays) setBusy(false);
+      else onClose();
     } catch (reason) {
       setError(String(reason));
       setBusy(false);

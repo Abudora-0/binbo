@@ -7,7 +7,7 @@ use tauri::{
     Manager, Runtime, UriSchemeContext, UriSchemeResponder,
 };
 
-use crate::commands::App;
+use crate::files::Files;
 
 pub const SCHEME: &str = "preview";
 
@@ -23,17 +23,29 @@ pub fn handle<R: Runtime>(
 ) {
     let handle = context.app_handle().clone();
     async_runtime::spawn(async move {
-        let response = respond(&handle.state::<App>(), &request)
+        let response = respond(&handle.state::<Files>(), &request)
             .await
             .unwrap_or_else(|(status, message)| refusal(status, message));
+        // The phone draws PDFs itself and fetches them from the app's own page.
+        #[cfg(mobile)]
+        let response = allow_app(response);
         responder.respond(response);
     });
+}
+
+#[cfg(mobile)]
+fn allow_app(mut response: Response<Vec<u8>>) -> Response<Vec<u8>> {
+    response.headers_mut().insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        header::HeaderValue::from_static("http://tauri.localhost"),
+    );
+    response
 }
 
 type Refusal = (StatusCode, String);
 
 async fn respond(
-    app: &App,
+    files: &Files,
     request: &Request<Vec<u8>>,
 ) -> std::result::Result<Response<Vec<u8>>, Refusal> {
     let Target {
@@ -56,7 +68,7 @@ async fn respond(
         Some((start, end)) => (start, piece(start, end)),
         None => (0, MAX_WHOLE),
     };
-    let part = app
+    let part = files
         .read(account, &path, file.as_deref(), start, limit)
         .await
         .map_err(|error| (StatusCode::BAD_GATEWAY, error.user_message()))?;

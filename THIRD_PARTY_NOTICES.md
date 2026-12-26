@@ -26,12 +26,21 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+## PDF.js
+
+https://mozilla.github.io/pdf.js/
+
+The Android app draws PDFs with PDF.js, Copyright Mozilla Foundation, licensed under the Apache
+License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Its image decoders and
+standard fonts carry their own licenses, which ship in the app next to them.
+
 ## Fonts
 
 - Young Serif: Copyright 2023 The Young Serif Project Authors (https://github.com/noirblancrouge/YoungSerif)
 - Schibsted Grotesk: Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
+- Poppins (Android app): Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 
-Both are licensed under the SIL Open Font License, Version 1.1:
+All are licensed under the SIL Open Font License, Version 1.1:
 
 ```
 -----------------------------------------------------------

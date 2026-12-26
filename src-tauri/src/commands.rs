@@ -1,34 +1,26 @@
 //! The whole surface the webview can call. rclone's credentials never reach it.
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-};
+use std::{path::PathBuf, sync::Arc};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{async_runtime, AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::Notify;
 
 use crate::{
     accounts::{self, Access, Login},
-    combined::{self, Downloads, Listing, Member, Uploads},
     db::{Account, Db},
     desktop, diagnostics,
-    drive::{self, IdChange, Item, Part, Progress, Root, Storage, TextPreview, Transfer},
     error::{Error, Result},
+    files::Files,
     google,
     mounts::{self, Mounts},
     platform,
     preferences::Preferences,
     provider::Provider,
-    rclone::{
-        client::Client,
-        engine::{Engine, Status},
-    },
-    sign_in::{Popup, View},
+    rclone::engine::Engine,
+    sign_in::{self, Popup, View},
     sync::{Job, Pair, PairView, PlanView, Service, Settings},
-    trash::{self, Trash},
+    transfer::{self, Setup},
     tray, updates,
 };
 
@@ -39,15 +31,9 @@ pub struct App {
     pub mounts: Mounts,
     /// Whether the global shortcut could be claimed.
     shortcut: bool,
-    sign_in: Mutex<Option<Arc<Notify>>>,
-    /// The address rclone waits on during a sign-in.
-    sign_in_link: Mutex<Option<String>>,
+    pub sign_ins: sign_in::Pending,
     /// Where the page a sign-in ends on is kept for rclone.
     sign_in_page: PathBuf,
-    /// Uploads and downloads that may still be running.
-    transfers: Mutex<Vec<u64>>,
-    uploads: Uploads,
-    downloads: Downloads,
 }
 
 impl App {
@@ -65,95 +51,23 @@ impl App {
             sync,
             mounts,
             shortcut,
-            sign_in: Mutex::new(None),
-            sign_in_link: Mutex::new(None),
+            sign_ins: sign_in::Pending::default(),
             sign_in_page,
-            transfers: Mutex::new(Vec::new()),
-            uploads: Uploads::default(),
-            downloads: Downloads::default(),
         }
-    }
-
-    fn transfers(&self) -> MutexGuard<'_, Vec<u64>> {
-        self.transfers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn track(&self, transfer: Transfer) -> Transfer {
-        self.transfers().push(transfer.job);
-        transfer
     }
 
     /// Whether a sync, transfer or sign-in is under way, which a restart would cut off.
-    pub async fn working(&self) -> bool {
-        if self.sync.running() || self.pending_sign_in().is_some() {
-            return true;
-        }
-        let Ok(client) = self.engine.client() else {
-            return false;
-        };
-        let jobs = self.transfers().clone();
-        for job in jobs {
-            // rclone forgets a job some time after it ends, which also means it is over.
-            match client.job_status(job).await {
-                Ok(status) if !status.finished => return true,
-                _ => self.transfers().retain(|other| *other != job),
-            }
-        }
-        false
+    pub async fn working(&self, files: &Files) -> bool {
+        self.sync.running() || self.sign_ins.is_waiting() || files.transferring().await
     }
 
     pub async fn mounted(&self) -> bool {
         self.mounts.any_mounted().await.unwrap_or(false)
     }
 
-    fn pending_sign_in(&self) -> MutexGuard<'_, Option<Arc<Notify>>> {
-        self.sign_in.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn waiting_link(&self) -> MutexGuard<'_, Option<String>> {
-        self.sign_in_link
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Only one sign-in at a time: rclone listens on a fixed port for it.
-    pub fn begin_sign_in(&self) -> Result<SignIn<'_>> {
-        let mut pending = self.pending_sign_in();
-        if pending.is_some() {
-            return Err(Error::Invalid("A sign-in is already in progress.".into()));
-        }
-        let cancel = Arc::new(Notify::new());
-        *pending = Some(cancel.clone());
-        Ok(SignIn { app: self, cancel })
-    }
-
     fn show_sign_in(&self, handle: &AppHandle, link: &str) -> Option<Box<dyn Popup>> {
-        *self.waiting_link() = Some(link.to_owned());
+        self.sign_ins.set_link(link);
         desktop::show_sign_in(handle, link)
-    }
-
-    /// The engine connection and rclone filesystems for one account.
-    pub fn drive(&self, account_id: i64) -> Result<(Client, Root)> {
-        let root = accounts::root(&self.db, account_id)?;
-        Ok((self.engine.client()?, root))
-    }
-
-    /// The engine connection and the drives that hold an account's files.
-    fn members(&self, account_id: i64) -> Result<(Client, Vec<Member>)> {
-        let members = accounts::members(&self.db, account_id)?;
-        Ok((self.engine.client()?, members))
-    }
-
-    /// Makes through Google the changes that rclone could not make by path.
-    async fn finish(&self, changes: Vec<(i64, IdChange)>) -> Result<()> {
-        self.uploads.look_again().await;
-        for (account_id, IdChange { file, change }) in changes {
-            let client = self.engine.client()?;
-            accounts::change_file(&self.db, &client, account_id, &file, &change).await?;
-        }
-        Ok(())
     }
 
     /// Refuses while a drive is syncing or mounted, since its parts are in use.
@@ -175,50 +89,6 @@ impl App {
         }
         Ok(())
     }
-
-    /// Part of one file, picked by its path, or by its Google id when the name is shared.
-    pub async fn read(
-        &self,
-        account_id: i64,
-        path: &str,
-        file: Option<&str>,
-        start: u64,
-        limit: u64,
-    ) -> Result<Part> {
-        match file {
-            Some(file) => {
-                let client = self.engine.client()?;
-                accounts::read_file(&self.db, &client, account_id, file, start, limit).await
-            }
-            None => {
-                let (client, root) = self.drive(account_id)?;
-                drive::read(&client, &root, path, start, limit).await
-            }
-        }
-    }
-}
-
-pub struct SignIn<'a> {
-    app: &'a App,
-    cancel: Arc<Notify>,
-}
-
-impl Drop for SignIn<'_> {
-    fn drop(&mut self) {
-        *self.app.pending_sign_in() = None;
-        *self.app.waiting_link() = None;
-    }
-}
-
-#[tauri::command]
-pub fn engine_status(app: State<'_, App>) -> Status {
-    app.engine.status()
-}
-
-#[tauri::command]
-pub async fn restart_engine(app: State<'_, App>) -> Result<()> {
-    app.engine.restart().await;
-    Ok(())
 }
 
 #[tauri::command]
@@ -236,11 +106,6 @@ pub fn save_google_client(
 }
 
 #[tauri::command]
-pub fn list_accounts(app: State<'_, App>) -> Result<Vec<Account>> {
-    app.db.accounts()
-}
-
-#[tauri::command]
 pub async fn connect_account(
     handle: AppHandle,
     app: State<'_, App>,
@@ -249,7 +114,7 @@ pub async fn connect_account(
     login: Option<Login>,
 ) -> Result<Account> {
     let access = Access::new(&app.db, Provider::from_key(&provider)?, login)?;
-    let sign_in = app.begin_sign_in()?;
+    let sign_in = app.sign_ins.begin()?;
     let show = |link: &str| app.show_sign_in(&handle, link);
     let view = View {
         page: &app.sign_in_page,
@@ -270,7 +135,7 @@ pub async fn reconnect_account(
 ) -> Result<()> {
     let provider = accounts::find(&app.db, account_id)?.provider;
     let access = Access::new(&app.db, provider, login)?;
-    let sign_in = app.begin_sign_in()?;
+    let sign_in = app.sign_ins.begin()?;
     let show = |link: &str| app.show_sign_in(&handle, link);
     let view = View {
         page: &app.sign_in_page,
@@ -313,6 +178,16 @@ pub async fn update_combined(
     app.sync.require_review(account_id)
 }
 
+/// The QR codes that hand drives to the phone, and the code that opens them.
+#[tauri::command]
+pub async fn phone_setup(app: State<'_, App>, account_ids: Vec<i64>) -> Result<Setup> {
+    let bundle = transfer::export(&app.db, &app.engine.client()?, &account_ids).await?;
+    // Making the key is slow on purpose, so it stays off the async threads.
+    async_runtime::spawn_blocking(move || transfer::setup(&bundle))
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))?
+}
+
 /// Finds out which account a drive is signed in to, for those that lack it.
 #[tauri::command]
 pub async fn identify_account(app: State<'_, App>, account_id: i64) -> Result<Account> {
@@ -323,14 +198,12 @@ pub async fn identify_account(app: State<'_, App>, account_id: i64) -> Result<Ac
 
 #[tauri::command]
 pub fn cancel_sign_in(app: State<'_, App>) {
-    if let Some(cancel) = app.pending_sign_in().as_ref() {
-        cancel.notify_one();
-    }
+    app.sign_ins.cancel();
 }
 
 #[tauri::command]
 pub fn sign_in_link(app: State<'_, App>) -> Option<String> {
-    app.waiting_link().clone()
+    app.sign_ins.link()
 }
 
 #[tauri::command]
@@ -348,151 +221,6 @@ pub async fn remove_account(app: State<'_, App>, account_id: i64) -> Result<()> 
     // Its pairs went with it.
     app.sync.changed();
     Ok(())
-}
-
-#[tauri::command]
-pub async fn account_storage(app: State<'_, App>, account_id: i64) -> Result<Storage> {
-    let (client, root) = app.drive(account_id)?;
-    drive::storage(&client, &root).await
-}
-
-#[tauri::command]
-pub async fn list_folder(app: State<'_, App>, account_id: i64, path: String) -> Result<Listing> {
-    let (client, members) = app.members(account_id)?;
-    combined::list(&client, &members, &path).await
-}
-
-#[tauri::command]
-pub async fn list_everything(app: State<'_, App>, account_id: i64) -> Result<Listing> {
-    let (client, members) = app.members(account_id)?;
-    combined::everything(&client, &members).await
-}
-
-#[tauri::command]
-pub async fn preview_text(
-    app: State<'_, App>,
-    account_id: i64,
-    path: String,
-    file: Option<String>,
-) -> Result<TextPreview> {
-    let part = app
-        .read(account_id, &path, file.as_deref(), 0, drive::TEXT_PREVIEW)
-        .await?;
-    drive::as_text(part)
-}
-
-#[tauri::command]
-pub async fn create_folder(
-    app: State<'_, App>,
-    account_id: i64,
-    parent: String,
-    name: String,
-) -> Result<()> {
-    let (client, members) = app.members(account_id)?;
-    combined::create_folder(&client, &members, &parent, &name).await?;
-    app.uploads.look_again().await;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn rename_item(
-    app: State<'_, App>,
-    account_id: i64,
-    item: Item,
-    new_name: String,
-) -> Result<()> {
-    let (client, members) = app.members(account_id)?;
-    let changes = combined::rename(&client, &members, &item, &new_name).await?;
-    app.finish(changes).await
-}
-
-#[tauri::command]
-pub async fn move_item(
-    app: State<'_, App>,
-    account_id: i64,
-    item: Item,
-    new_parent: String,
-) -> Result<()> {
-    let (client, members) = app.members(account_id)?;
-    let changes = combined::move_to(&client, &members, &item, &new_parent).await?;
-    app.finish(changes).await
-}
-
-#[tauri::command]
-pub async fn trash_item(app: State<'_, App>, account_id: i64, item: Item) -> Result<()> {
-    let (client, members) = app.members(account_id)?;
-    let changes = combined::trash(&client, &members, &item).await?;
-    app.finish(changes).await
-}
-
-#[tauri::command]
-pub async fn list_trash(app: State<'_, App>, account_id: i64) -> Result<Trash> {
-    let account = accounts::find(&app.db, account_id)?;
-    let holders = accounts::holders(&app.db, &account)?;
-    trash::list(&app.engine.client()?, holders).await
-}
-
-/// `item` is the id it was listed with, on the one drive that holds it.
-#[tauri::command]
-pub async fn restore_item(app: State<'_, App>, account_id: i64, item: String) -> Result<()> {
-    let account = accounts::find(&app.db, account_id)?;
-    trash::restore(&app.engine.client()?, &account, &item).await?;
-    app.uploads.look_again().await;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn upload_file(
-    app: State<'_, App>,
-    account_id: i64,
-    parent: String,
-    source: PathBuf,
-) -> Result<Transfer> {
-    let (client, members) = app.members(account_id)?;
-    let transfer = app
-        .uploads
-        .start(&client, &members, &parent, &source)
-        .await?;
-    Ok(app.track(transfer))
-}
-
-/// Saves a file exactly where the user said.
-#[tauri::command]
-pub async fn download_file(
-    app: State<'_, App>,
-    account_id: i64,
-    item: Item,
-    destination: PathBuf,
-) -> Result<Transfer> {
-    let (client, members) = app.members(account_id)?;
-    let transfer = combined::download(&client, &members, &item, &destination).await?;
-    Ok(app.track(transfer))
-}
-
-/// Puts a copy in a local folder, next to what is already there.
-#[tauri::command]
-pub async fn download_into(
-    app: State<'_, App>,
-    account_id: i64,
-    item: Item,
-    folder: PathBuf,
-) -> Result<Transfer> {
-    let (client, members) = app.members(account_id)?;
-    let transfer = app
-        .downloads
-        .start(&client, &members, &item, &folder)
-        .await?;
-    Ok(app.track(transfer))
-}
-
-#[tauri::command]
-pub async fn transfer_progress(app: State<'_, App>, job: u64) -> Result<Progress> {
-    drive::progress(&app.engine.client()?, job).await
-}
-
-#[tauri::command]
-pub async fn cancel_transfer(app: State<'_, App>, job: u64) -> Result<()> {
-    app.engine.client()?.stop_job(job).await
 }
 
 #[tauri::command]
@@ -635,32 +363,9 @@ pub fn open_mount_helper_page(handle: AppHandle) -> Result<()> {
     open_page(&handle, platform::current().mount_helper_page())
 }
 
-/// Pages of the Google Cloud console used while creating the OAuth client.
-const SETUP_PAGES: &[(&str, &str)] = &[
-    ("project", "https://console.cloud.google.com/projectcreate"),
-    (
-        "driveApi",
-        "https://console.cloud.google.com/apis/library/drive.googleapis.com",
-    ),
-    ("consent", "https://console.cloud.google.com/auth/overview"),
-    ("scopes", "https://console.cloud.google.com/auth/scopes"),
-    ("audience", "https://console.cloud.google.com/auth/audience"),
-    ("clients", "https://console.cloud.google.com/auth/clients"),
-    (
-        "koofrPassword",
-        "https://app.koofr.net/app/admin/preferences/password",
-    ),
-    ("backblazeKeys", "https://secure.backblaze.com/app_keys.htm"),
-];
-
-/// Takes a page's name, so the webview can never choose the address.
 #[tauri::command]
 pub fn open_setup_page(handle: AppHandle, page: String) -> Result<()> {
-    let (_, url) = SETUP_PAGES
-        .iter()
-        .find(|(name, _)| *name == page)
-        .ok_or_else(|| Error::Invalid("There is no such setup page.".into()))?;
-    open_page(&handle, url)
+    open_page(&handle, sign_in::setup_page(&page)?)
 }
 
 /// Binbo's own pages, by name for the same reason as the setup pages.
@@ -761,16 +466,5 @@ pub fn diagnostics(handle: AppHandle, app: State<'_, App>) -> Result<String> {
 
 #[tauri::command]
 pub fn open_in_browser(handle: AppHandle, file_id: String) -> Result<()> {
-    // Only a bare id goes into the address, never something that could change it.
-    let valid = !file_id.is_empty()
-        && file_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !valid {
-        return Err(Error::Invalid("That file has no link.".into()));
-    }
-    open_page(
-        &handle,
-        &format!("https://drive.google.com/open?id={file_id}"),
-    )
+    open_page(&handle, &google::file_page(&file_id)?)
 }

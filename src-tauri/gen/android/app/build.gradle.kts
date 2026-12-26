@@ -20,7 +20,7 @@ android {
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "app.binbo.android"
-        minSdk = 24
+        minSdk = 29
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
@@ -57,6 +57,10 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // Android's lint is a large download of its own and nothing here depends on it.
+    lint {
+        checkReleaseBuilds = false
+    }
     // rclone is run as a program, so it has to be unpacked from the APK, untouched.
     packaging {
         jniLibs.useLegacyPackaging = true
@@ -79,6 +83,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")

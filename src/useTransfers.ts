@@ -21,6 +21,8 @@ export interface ActiveTransfer {
   accountId: number;
   direction: "upload" | "download";
   name: string;
+  /** The file being uploaded, or the folder being downloaded into. */
+  local?: string;
   progress: Progress | null;
   /** Something that went wrong while it carries on. */
   note?: string;
@@ -32,6 +34,7 @@ interface Waiting {
   accountId: number;
   direction: ActiveTransfer["direction"];
   name: string;
+  local: string;
   start: () => Promise<Transfer>;
 }
 
@@ -45,9 +48,10 @@ const failed = (reason: unknown): Progress => ({
 
 /**
  * Uploads and downloads in flight. At most `limit` from the queue run at once, the
- * rest wait. `onFinished` runs once for each that was started.
+ * rest wait. `onFinished` runs once for each that was started, at once when
+ * `whileHidden` asks for that, otherwise when the window is next looked at.
  */
-export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfer) => void) {
+export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfer) => void, whileHidden = false) {
   const [transfers, setTransfers] = useState<ActiveTransfer[]>([]);
   const [waiting, setWaiting] = useState(0);
   const latest = useRef({ transfers, onFinished, limit });
@@ -95,7 +99,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
       for (const source of sources) {
         const name = source.split(/[\\/]/).at(-1) ?? source;
         const start = () => uploadFile(accountId, parent, source);
-        queue.current.push({ accountId, direction: "upload", name, start });
+        queue.current.push({ accountId, direction: "upload", name, local: source, start });
       }
       fill();
     },
@@ -106,7 +110,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
     (accountId: number, items: Item[], folder: string) => {
       for (const item of items) {
         const start = () => downloadInto(accountId, item, folder);
-        queue.current.push({ accountId, direction: "download", name: item.name, start });
+        queue.current.push({ accountId, direction: "download", name: item.name, local: folder, start });
       }
       fill();
     },
@@ -159,7 +163,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
 
     async function poll() {
       // Nothing to draw while hidden, but those waiting still need their turn.
-      if (!document.hidden || queue.current.length > 0) {
+      if (whileHidden || !document.hidden || queue.current.length > 0) {
         await Promise.all(latest.current.transfers.filter((t) => !t.progress?.finished).map(check));
       }
       if (!stopped) schedule();
@@ -175,7 +179,7 @@ export function useTransfers(limit: number, onFinished: (transfer: ActiveTransfe
       stopped = true;
       clearTimeout(timer);
     };
-  }, [running, dismiss, release]);
+  }, [running, whileHidden, dismiss, release]);
 
   const cancel = useCallback(
     async (job: number) => {

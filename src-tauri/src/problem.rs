@@ -9,8 +9,31 @@ const HIDDEN: &str = "(hidden)";
 /// Google access tokens, refresh tokens and client secrets are recognisable on sight.
 const CREDENTIAL_PREFIXES: [&str; 3] = ["ya29.", "1//", "GOCSPX-"];
 
-const EXPIRED: &str = "The sign-in for this drive has expired or was removed. \
-                       Reconnect it on the Drives screen.";
+const EXPIRED: &str = if cfg!(mobile) {
+    "The sign-in for this drive has expired or was removed. \
+     Reconnect it on your PC, then use Add from PC again."
+} else {
+    "The sign-in for this drive has expired or was removed. \
+     Reconnect it on the Drives screen."
+};
+// Drives are only signed in on the PC.
+const REJECTED: &str = if cfg!(mobile) {
+    "The sign-in was rejected. Reconnect the drive on your PC, then use Add from PC again."
+} else {
+    "The sign-in was rejected. For a Google drive, check the client ID and secret \
+     in Settings, then reconnect it."
+};
+/// The end of a message about a sign-in that a service turned down.
+pub const RECONNECT: &str = if cfg!(mobile) {
+    "Reconnect it on your PC, then use Add from PC again."
+} else {
+    "Reconnect the drive."
+};
+const DISK_FULL: &str = if cfg!(mobile) {
+    "There is not enough space on this phone."
+} else {
+    "There is not enough space on this PC's disk."
+};
 const OFFLINE: &str = "Binbo could not reach the drive. Check your internet connection.";
 
 /// Known causes, by what rclone or the service calls them. The first match wins, so a
@@ -20,11 +43,7 @@ const CAUSES: &[(&[&str], &str)] = &[
         &["access_denied"],
         "The sign-in was not completed. Try again and allow access.",
     ),
-    (
-        &["invalid_client", "unauthorized_client"],
-        "The sign-in was rejected. For a Google drive, check the client ID and secret \
-         in Settings, then reconnect it.",
-    ),
+    (&["invalid_client", "unauthorized_client"], REJECTED),
     (
         &[
             "invalid_grant",
@@ -85,7 +104,7 @@ const CAUSES: &[(&[&str], &str)] = &[
     ),
     (
         &["not enough space on the disk", "no space left on device"],
-        "There is not enough space on this PC's disk.",
+        DISK_FULL,
     ),
 ];
 

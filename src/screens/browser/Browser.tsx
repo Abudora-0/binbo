@@ -28,6 +28,7 @@ import {
   displayName,
   exportSuffix,
   isNative,
+  itemOf,
   joinPath,
   previewType,
   sortEntries,
@@ -125,13 +126,8 @@ export function Browser(props: Props) {
   const placesOf = (entry: Entry) => parts?.filter((part) => entry.drives.includes(part.id)) ?? [account];
   const placesOfAll = (some: Entry[]) =>
     parts?.filter((part) => some.some((entry) => entry.drives.includes(part.id))) ?? [account];
-  const itemOf = (entry: Entry): Item => {
-    // Looked for in the whole folder, whatever the filter leaves on screen.
-    const twins = (entries ?? []).filter((other) => other.name === entry.name && other.isDir === entry.isDir);
-    // A shared name is picked by id, as a path would not say which one is meant.
-    const id = twins.length > 1 ? entry.id : null;
-    return { parent: path, name: entry.name, isDir: entry.isDir, drives: entry.drives, ...(id && { id }) };
-  };
+  // Looked for in the whole folder, whatever the filter leaves on screen.
+  const itemHere = (entry: Entry) => itemOf(entry, path, entries ?? []);
   const pairOf = (entry: Entry) => {
     const itemPath = joinPath(path, entry.name);
     return pairs.find(({ accountId, remotePath }) => {
@@ -198,14 +194,14 @@ export function Browser(props: Props) {
       if (entry.isDir) return downloadAll([entry]);
       const destination = await save({ defaultPath: entry.name });
       if (!destination) return;
-      const { job, name } = await downloadFile(account.id, itemOf(entry), destination);
+      const { job, name } = await downloadFile(account.id, itemHere(entry), destination);
       transfers.add({ job, name, accountId: account.id, direction: "download" });
     });
 
   async function downloadAll(entries: Entry[]) {
     const what = entries.length === 1 ? entries[0]!.name : plural(entries.length, "item");
     const folder = await open({ directory: true, title: `Choose where to put ${what}` });
-    if (folder) transfers.download(account.id, entries.map(itemOf), folder);
+    if (folder) transfers.download(account.id, entries.map(itemHere), folder);
   }
 
   const showInBrowser = (entry: Entry) => void attempt(() => openInBrowser(entry.id!));
@@ -266,7 +262,7 @@ export function Browser(props: Props) {
     stopped.current = false;
     setDone(0);
     // Worked out up front, as the list may reload meanwhile.
-    const items = entries.map((entry) => ({ entry, item: itemOf(entry) }));
+    const items = entries.map((entry) => ({ entry, item: itemHere(entry) }));
     const { left, failure } = await runBatch(
       items,
       atOnce,
@@ -501,7 +497,7 @@ export function Browser(props: Props) {
           submitLabel="Rename"
           initial={displayName(dialog.entry)}
           suffix={exportSuffix(dialog.entry) || undefined}
-          onSubmit={(name) => change(renameItem(account.id, itemOf(dialog.entry), name + exportSuffix(dialog.entry)))}
+          onSubmit={(name) => change(renameItem(account.id, itemHere(dialog.entry), name + exportSuffix(dialog.entry)))}
           onClose={() => setDialog(null)}
         />
       )}
@@ -510,7 +506,7 @@ export function Browser(props: Props) {
           accountId={account.id}
           driveName={account.displayName}
           parent={path}
-          items={dialog.entries.map(itemOf)}
+          items={dialog.entries.map(itemHere)}
           // One at a time, as each may need the same missing folder made first.
           onMove={(destination) =>
             changeAll("move", dialog.entries, 1, (item) => moveItem(account.id, item, destination))

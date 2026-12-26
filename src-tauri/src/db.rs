@@ -175,6 +175,18 @@ impl Db {
         Ok(())
     }
 
+    /// Takes over what another device knows a drive by. Services with a colour of their
+    /// own keep it.
+    pub fn set_details(&self, id: i64, name: &str, color: i64, email: Option<&str>) -> Result<()> {
+        let color = (0..COLOR_SLOTS).contains(&color).then_some(color);
+        self.lock().execute(
+            "UPDATE accounts SET display_name = ?2, color_slot = coalesce(?3, color_slot),
+             email = ?4 WHERE id = ?1",
+            params![id, name, color, email],
+        )?;
+        Ok(())
+    }
+
     pub fn delete_account(&self, id: i64) -> Result<()> {
         self.lock()
             .execute("DELETE FROM accounts WHERE id = ?1", [id])?;

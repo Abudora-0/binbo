@@ -1,7 +1,11 @@
-//! Android. Secrets are sealed with a key that never leaves the Android Keystore,
-//! which only Java can reach, so a small Kotlin plugin does that part.
+//! Android. The Keystore, the QR scanner and the phone's files and apps can only be
+//! reached from Java, so a small Kotlin plugin does those parts.
 
-use std::{fs, path::PathBuf, sync::OnceLock};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,14 +20,14 @@ use crate::error::{Error, Result};
 
 const PACKAGE: &str = "app.binbo.android";
 
-static SECRETS: OnceLock<PluginHandle<Wry>> = OnceLock::new();
+static DEVICE: OnceLock<PluginHandle<Wry>> = OnceLock::new();
 
 /// Registers the Kotlin side. The webview is given no permission to call it.
-pub fn secrets_plugin() -> TauriPlugin<Wry> {
-    Builder::new("secrets")
+pub fn device_plugin() -> TauriPlugin<Wry> {
+    Builder::new("device")
         .setup(|_, api| {
-            let handle = api.register_android_plugin(PACKAGE, "SecretsPlugin")?;
-            let _ = SECRETS.set(handle);
+            let handle = api.register_android_plugin(PACKAGE, "DevicePlugin")?;
+            let _ = DEVICE.set(handle);
             Ok(())
         })
         .build()
@@ -40,18 +44,61 @@ pub fn native_library_dir() -> Result<PathBuf> {
         .ok_or_else(|| Error::Invalid("Binbo cannot find its own files.".into()))
 }
 
+fn device() -> Result<&'static PluginHandle<Wry>> {
+    DEVICE
+        .get()
+        .ok_or_else(|| Error::Secret("the Keystore is not ready".into()))
+}
+
+/// The text of a scanned QR code, or nothing when the user backed out.
+pub async fn scan_code() -> Result<Option<String>> {
+    let found: Answer = run("scan", json!({})).await?;
+    Ok(found.value)
+}
+
+/// Copies of the files the user chose, made in `folder`.
+pub async fn pick_files(folder: &Path) -> Result<Vec<PathBuf>> {
+    #[derive(Deserialize)]
+    struct Picked {
+        paths: Vec<PathBuf>,
+    }
+
+    let picked: Picked = run("pick", json!({ "folder": folder })).await?;
+    Ok(picked.paths)
+}
+
+pub async fn save_to_downloads(file: &Path) -> Result<()> {
+    run("save", json!({ "path": file })).await
+}
+
+pub async fn open_file(file: &Path) -> Result<()> {
+    run("open", json!({ "path": file })).await
+}
+
+pub async fn open_link(url: &str) -> Result<()> {
+    run("browse", json!({ "url": url })).await
+}
+
+pub async fn keep_working(on: bool) -> Result<()> {
+    run("busy", json!({ "on": on })).await
+}
+
+async fn run<T: serde::de::DeserializeOwned>(command: &str, payload: Value) -> Result<T> {
+    device()?
+        .run_mobile_plugin_async(command, payload)
+        .await
+        .map_err(|error| Error::Invalid(error.to_string()))
+}
+
 /// The plugin answers on the main thread, so this must not be called from it.
 fn ask<T: serde::de::DeserializeOwned>(command: &str, payload: Value) -> Result<T> {
-    let plugin = SECRETS
-        .get()
-        .ok_or_else(|| Error::Secret("the Keystore is not ready".into()))?;
-    plugin
+    device()?
         .run_mobile_plugin(command, payload)
         .map_err(|error| Error::Secret(error.to_string()))
 }
 
 #[derive(Deserialize)]
-struct Secret {
+struct Answer {
     value: Option<String>,
 }
 
@@ -84,7 +131,7 @@ impl Platform for Android {
     }
 
     fn read_secret(&self, key: &str) -> Result<Option<String>> {
-        Ok(ask::<Secret>("read", json!({ "key": key }))?.value)
+        Ok(ask::<Answer>("read", json!({ "key": key }))?.value)
     }
 
     fn write_secret(&self, key: &str, value: &str) -> Result<()> {

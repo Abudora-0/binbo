@@ -114,6 +114,28 @@ export const connectAccount = (displayName: string, provider: Provider, login: L
 export const reconnectAccount = (accountId: number, login: Login | null) =>
   invoke<void>("reconnect_account", { accountId, login });
 
+export interface PhoneSetup {
+  /** Typed on the phone to open what it scanned. */
+  code: string;
+  /** Each as the outline of its dark squares, `size` squares a side. */
+  codes: { size: number; path: string }[];
+}
+
+export const phoneSetup = (accountIds: number[]) => invoke<PhoneSetup>("phone_setup", { accountIds });
+
+/** One of the PC's QR codes, as the phone scanned it. */
+export interface ScannedPart {
+  /** The same for all codes shown together. */
+  id: string;
+  index: number;
+  count: number;
+  text: string;
+}
+
+export const scanPart = () => invoke<ScannedPart | null>("scan_part");
+
+export const importDrives = (parts: string[], code: string) => invoke<number>("import_drives", { parts, code });
+
 /** Shows several drives as one. No files are moved. */
 export const createCombined = (name: string, members: number[]) =>
   invoke<Account>("create_combined", { name, members });
@@ -435,3 +457,20 @@ export const onUpdateOffer = (handle: (version: string) => void): Promise<Unlist
 export const openLogFolder = () => invoke<void>("open_log_folder");
 
 export const diagnostics = () => invoke<string>("diagnostics");
+
+// Phone only. Files move through a private folder, as rclone cannot reach the rest.
+
+/** Copies of the files the user chose, ready to upload. */
+export const pickFiles = () => invoke<string[]>("pick_files");
+
+/** An empty folder to download one file into. */
+export const downloadFolder = (purpose: "open" | "save") => invoke<string>("download_folder", { purpose });
+
+/** Moves a downloaded file into the phone's Downloads. */
+export const saveFile = (path: string) => invoke<void>("save_file", { path });
+
+export const openFile = (path: string) => invoke<void>("open_file", { path });
+
+export const discardFile = (path: string) => invoke<void>("discard_file", { path });
+
+export const keepWorking = (on: boolean) => invoke<void>("keep_working", { on });

@@ -462,6 +462,12 @@ input::-ms-reveal {
   gap: 12px;
 }
 
+.split-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .path {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -2740,6 +2746,20 @@ button.choice .account-email {
   flex-direction: column;
   min-width: 0;
   line-height: 1.3;
+}
+
+.qr {
+  align-self: center;
+  width: min(360px, 100%);
+  height: auto;
+  border-radius: 6px;
+}
+
+.phone-code {
+  font: 700 34px var(--mono);
+  letter-spacing: 0.12em;
+  text-align: center;
+  user-select: all;
 }
 
 .combine-total {

@@ -12,6 +12,7 @@ use crate::{
     error::{Error, Result},
     platform,
     rclone::client::{read_part, Part},
+    web,
 };
 
 const ID_SETTING: &str = "client_id";
@@ -68,6 +69,19 @@ pub fn credentials(db: &Db) -> Result<Credentials> {
     }
 }
 
+/// The page on Google's site for a file. Only a bare id goes into the address, never
+/// something that could change it.
+pub fn file_page(id: &str) -> Result<String> {
+    let valid = !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !valid {
+        return Err(Error::Invalid("That file has no link.".into()));
+    }
+    Ok(format!("https://drive.google.com/open?id={id}"))
+}
+
 /// Part of one file picked by its Drive id. `None` when the token is no longer accepted.
 pub async fn read_file(
     access_token: &str,
@@ -77,7 +91,7 @@ pub async fn read_file(
 ) -> Result<Option<Part>> {
     let failed =
         |error: reqwest::Error| Error::Invalid(format!("Google did not send the file: {error}"));
-    let response = reqwest::Client::builder()
+    let response = web::client()
         .timeout(FILE_TIMEOUT)
         .build()
         .map_err(failed)?
@@ -116,7 +130,7 @@ pub enum Change {
 pub async fn change_file(access_token: &str, file: &str, change: &Change) -> Result<Option<()>> {
     let failed =
         |error: reqwest::Error| Error::Invalid(format!("Google did not make the change: {error}"));
-    let client = reqwest::Client::builder()
+    let client = web::client()
         .timeout(CHANGE_TIMEOUT)
         .build()
         .map_err(failed)?;
@@ -202,7 +216,7 @@ pub async fn trash(access_token: &str) -> Result<Option<(Vec<TrashedFile>, bool)
         next_page_token: Option<String>,
     }
 
-    let client = reqwest::Client::builder()
+    let client = web::client()
         .timeout(CHANGE_TIMEOUT)
         .build()
         .map_err(|error| Error::Invalid(error.to_string()))?;

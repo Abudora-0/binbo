@@ -9,6 +9,7 @@ use crate::{
     commands::{self, App},
     db::Db,
     desktop, engine_update,
+    files::{self, Files},
     mounts::Mounts,
     platform, preview,
     rclone::{
@@ -53,36 +54,37 @@ pub fn run() {
         .setup(start)
         .on_window_event(desktop::window_event)
         .invoke_handler(tauri::generate_handler![
-            commands::engine_status,
-            commands::restart_engine,
+            files::engine_status,
+            files::restart_engine,
             commands::google_client,
             commands::save_google_client,
-            commands::list_accounts,
+            files::list_accounts,
             commands::connect_account,
             commands::reconnect_account,
             commands::create_combined,
             commands::update_combined,
             commands::identify_account,
+            commands::phone_setup,
             commands::cancel_sign_in,
             commands::sign_in_link,
             commands::rename_account,
             commands::remove_account,
-            commands::account_storage,
-            commands::list_folder,
-            commands::list_everything,
-            commands::preview_text,
-            commands::create_folder,
-            commands::rename_item,
-            commands::move_item,
-            commands::trash_item,
-            commands::list_trash,
-            commands::restore_item,
+            files::account_storage,
+            files::list_folder,
+            files::list_everything,
+            files::preview_text,
+            files::create_folder,
+            files::rename_item,
+            files::move_item,
+            files::trash_item,
+            files::list_trash,
+            files::restore_item,
             commands::open_trash_page,
-            commands::upload_file,
-            commands::download_file,
-            commands::download_into,
-            commands::transfer_progress,
-            commands::cancel_transfer,
+            files::upload_file,
+            files::download_file,
+            files::download_into,
+            files::transfer_progress,
+            files::cancel_transfer,
             commands::open_in_browser,
             commands::list_pairs,
             commands::save_pair,
@@ -162,6 +164,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let shortcut = desktop::register_shortcut(app.handle());
     let mounts = Mounts::new(db.clone(), engine.clone());
     let hidden = updates::take_start_hidden(&db);
+    app.manage(Files::new(db.clone(), engine.clone()));
     app.manage(App::new(db, engine, sync, mounts, shortcut, sign_in_page));
     app.manage(Updates::default());
 
